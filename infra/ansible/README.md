@@ -32,4 +32,4 @@ ansible-playbook -i inventory.ini playbook.yml
 - Normal deploys go through the GitHub `deploy-backend` workflow (push to
   master). Run this playbook when the host itself changes (Docker, env keys,
   Caddyfile) or to recover a fresh VM.
-- Firewall lives in the OCI security list (22/80/443); no on-host UFW here.
+- Firewall lives in the Azure NSG (22/80/443); no on-host UFW here.

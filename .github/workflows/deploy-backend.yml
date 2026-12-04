@@ -1,12 +1,12 @@
 # ==============================================================================
-# PKampus backend CD: push to master -> redeploy on Oracle A1 via SSH
+# PKampus backend CD: push to master -> redeploy on Azure VM via SSH
 # ==============================================================================
 # Free, no registry, no third-party actions: stock Ubuntu runner + OpenSSH.
 # Triggers only on backend/prod-infra changes so frontend-only pushes don't
 # bounce the API. Frontend deploys itself via the Vercel GitHub integration.
 #
 # Required GitHub Secrets (repo -> Settings -> Secrets and variables -> Actions):
-#   SSH_HOST  - Oracle VM reserved public IP (stabler than hostname for SSH)
+#   SSH_HOST  - Azure VM static public IP (stabler than hostname for SSH)
 #   SSH_USER  - e.g. ubuntu
 #   SSH_KEY   - PRIVATE part of a dedicated deploy keypair (see below)
 #
@@ -36,24 +36,35 @@ concurrency:
 
 jobs:
   deploy:
-    name: pull + rebuild on Oracle A1
+    name: pull + rebuild on Azure VM
     runs-on: ubuntu-latest
+    env:
+      SSH_HOST: ${{ secrets.SSH_HOST }}
+      SSH_USER: ${{ secrets.SSH_USER }}
+      SSH_KEY: ${{ secrets.SSH_KEY }}
     steps:
+      - name: Validate deploy secrets
+        run: |
+          set -euo pipefail
+          test -n "$SSH_HOST" || { echo "::error::SSH_HOST secret is empty (set it to the Azure VM public IP)"; exit 1; }
+          test -n "$SSH_USER" || { echo "::error::SSH_USER secret is empty (set it to ubuntu)"; exit 1; }
+          test -n "$SSH_KEY"  || { echo "::error::SSH_KEY secret is empty (paste ~/.ssh/pkampus-deploy)"; exit 1; }
+
       - name: Deploy over SSH
         run: |
           set -euo pipefail
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          printf '%s\n' "${{ secrets.SSH_KEY }}" > ~/.ssh/deploy_key
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           ssh -i ~/.ssh/deploy_key \
             -o StrictHostKeyChecking=accept-new \
             -o ConnectTimeout=20 \
-            "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}" \
+            "$SSH_USER@$SSH_HOST" \
             'set -euo pipefail; \
              cd ~/PKampus; \
              git fetch origin && git reset --hard origin/master; \
-             docker compose -f docker-compose.prod.yml --env-file /etc/pkampus/.env up -d --build; \
-             DOMAIN="$(grep -E "^DOMAIN=" /etc/pkampus/.env | cut -d= -f2-)"; \
+             sudo docker compose -f docker-compose.prod.yml --env-file /etc/pkampus/.env up -d --build; \
+             DOMAIN="$(sudo grep -E "^DOMAIN=" /etc/pkampus/.env | cut -d= -f2-)"; \
              echo "Waiting for backend health..."; \
              for i in $(seq 1 12); do \
                if curl -fsS "https://${DOMAIN}/actuator/health" | grep -q "\"status\":\"UP\""; then \
@@ -62,5 +73,5 @@ jobs:
                sleep 10; \
              done; \
              echo "Backend did not become healthy in 120s"; \
-             docker compose -f docker-compose.prod.yml --env-file /etc/pkampus/.env logs --tail=50 pkampus-backend; \
+             sudo docker compose -f docker-compose.prod.yml --env-file /etc/pkampus/.env logs --tail=50 pkampus-backend; \
              exit 1'

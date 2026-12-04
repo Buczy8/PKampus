@@ -1,5 +1,5 @@
 # ==============================================================================
-# PKampus - Caddy reverse proxy for Oracle A1 (own domain, e.g. pkampus.me)
+# PKampus - Caddy reverse proxy on Azure VM (own domain, e.g. pkampus.me)
 # Domain is injected via {$DOMAIN}, e.g. api.pkampus.me.
 # Caddy terminates TLS (Let's Encrypt, auto-renew) and proxies /api + actuator
 # health to the backend. Frontend is hosted on Vercel (*.vercel.app), so Caddy
@@ -27,7 +27,7 @@
 		reverse_proxy pkampus-backend:8080
 	}
 
-	# Actuator health for Oracle health checks / uptime monitors.
+	# Actuator health for uptime monitors (GitHub deploy gate, etc.).
 	# Prod profile exposes only /actuator/health (application-prod.yml).
 	handle /actuator/health* {
 		reverse_proxy pkampus-backend:8080

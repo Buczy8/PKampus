@@ -40,7 +40,5 @@ terraform output   # public_ip, api_url, ssh, next_dns_records
 
 1. DNS: `A api -> <public_ip>` at the registrar (+ Resend records already Verified).
 2. `infra/ansible`: `inventory.ini` -> new IP, `vars/prod.yml` unchanged, run the playbook.
-3. Old Oracle experiment (`infra/terraform/`) stays dormant — run `terraform
-   destroy` there only if you ever created anything (empty state = nothing).
-4. Money guard: student subscription has a spending cap — credit exhaustion
+3. Optional money guard: student subscription has a spending cap — credit exhaustion
    stops services instead of billing. Watch Portal -> Cost Management.

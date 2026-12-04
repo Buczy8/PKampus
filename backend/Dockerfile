@@ -1,8 +1,8 @@
 # ==============================================================================
-# PKampus backend - production image for Oracle A1 (ARM Ampere, Always Free)
+# PKampus backend - production image (Azure VM, x86_64)
 # Multi-stage: Gradle build (JDK 21) -> minimal JRE 21 runtime.
-# eclipse-temurin:21-jre-alpine publishes linux/arm64, so the same
-# Dockerfile works on A1 (ARM) and on x86 dev machines.
+# eclipse-temurin:21-jre-alpine is multi-arch, so the same Dockerfile also
+# works on ARM dev machines.
 # ==============================================================================
 
 # ------------------------------------------------------------------------------

@@ -1,5 +1,5 @@
 # ==============================================================================
-# PKampus CI (free tier: GitHub Actions + Vercel + Oracle A1 + Supabase)
+# PKampus CI (free tier: GitHub Actions + Vercel + Azure + Supabase)
 # ==============================================================================
 # Runs on every push and PR: fast backend unit tests + frontend lint/build.
 # Mirrors the local gate from AGENTS.md (`make agent-check`).

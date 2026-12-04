@@ -9,7 +9,7 @@ import {
 import type { ApiResponse, AuthResponse } from '@/api/types'
 
 /**
- * Production (Vercel -> Oracle with own domain) injects the absolute API
+ * Production (Vercel -> Azure with own domain) injects the absolute API
  * origin via VITE_API_URL, e.g. https://api.pkampus.me/api/v1.
  * Local dev falls back to the relative path proxied by Vite (vite.config.ts).
  */

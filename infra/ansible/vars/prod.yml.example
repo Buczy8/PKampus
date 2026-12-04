@@ -17,7 +17,7 @@ pkampus_env:
   DOMAIN: "api.pkampus.me"
   # Supabase Dashboard -> Connect -> Session mode (port 5432, NOT 6543).
   # Paste the exact pooler host; direct db.<ref> is IPv6-only (no route from
-  # home networks and the Oracle VCN).
+  # home networks and the Azure VNet).
   SPRING_DATASOURCE_URL: "jdbc:postgresql://CHANGEME-pooler-host:5432/postgres?sslmode=require"
   SPRING_DATASOURCE_USERNAME: "postgres.CHANGEME-ref"
   SPRING_DATASOURCE_PASSWORD: "CHANGEME-supabase-db-password"
@@ -36,9 +36,11 @@ pkampus_env:
   SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "true"
   SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "true"
   APP_MAIL_FROM: "noreply@pkampus.me"
-  # Frontend origin — must match the browser URL exactly (no trailing /).
+  # Frontend origins — must match the browser URL exactly (no trailing /).
+  # Both are included: Vercel also serves pkampus.vercel.app, and users often
+  # open that URL from a bookmark instead of the custom domain.
   FRONTEND_URL: "https://app.pkampus.me"
-  CORS_ALLOWED_ORIGINS: "https://app.pkampus.me"
+  CORS_ALLOWED_ORIGINS: "https://app.pkampus.me,https://pkampus.vercel.app"
   # Auth secrets. Generate fresh (openssl rand -base64 48), min 32 chars,
   # NEVER reuse dev values from .env.example.
   JWT_SECRET: "CHANGEME"

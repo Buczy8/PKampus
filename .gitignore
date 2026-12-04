@@ -115,7 +115,7 @@ minio-data/
 mailpit-data/
 *.sql.gz
 
-# --- Terraform (stan i cache; OCID/klucze nigdy do repo) ---
+# --- Terraform (stan i cache; subscription ID/klucze nigdy do repo) ---
 .terraform/
 *.tfstate
 *.tfstate.backup
