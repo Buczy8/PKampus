@@ -43,7 +43,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
-import java.time.temporal.TemporalAdjusters;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -177,10 +177,11 @@ class LaundryAndKeyDeskE2ETest {
         String residentBearer = "Bearer " + jwtService.generateToken(resident);
         String receptionistBearer = "Bearer " + jwtService.generateToken(receptionist);
 
-        // Dni w obrębie dozwolonego horyzontu (do 7 dni naprzód) oraz tego samego okna kroczącego 7 dni
-        LocalDate day1 = LocalDate.now(WARSAW).plusDays(1);
-        LocalDate day2 = LocalDate.now(WARSAW).plusDays(2);
-        LocalDate day3 = LocalDate.now(WARSAW).plusDays(3);
+        // Dni w obrębie dozwolonego horyzontu (do 7 dni naprzód) i tego samego tygodnia kalendarzowego (BR-01)
+        List<LocalDate> bookingDates = threeDatesInOneCalendarWeek();
+        LocalDate day1 = bookingDates.get(0);
+        LocalDate day2 = bookingDates.get(1);
+        LocalDate day3 = bookingDates.get(2);
 
         // -------------------------------------------------------------
         // KROK 1: Sprawdzenie siatki slotów przez mieszkańca (UC-LAU-01)
@@ -233,7 +234,7 @@ class LaundryAndKeyDeskE2ETest {
         UUID bookingId2 = UUID.fromString(bookingId2Str);
 
         // -------------------------------------------------------------
-        // KROK 4: Próba trzeciej rezerwacji w tym samym oknie kroczącym narusza limit BR-01 (max 2 aktywne/okno)
+        // KROK 4: Próba trzeciej rezerwacji w tym samym tygodniu kalendarzowym narusza limit BR-01 (max 2 aktywne/tydzień)
         // -------------------------------------------------------------
         OffsetDateTime start3 = day3.atTime(7, 0).atZone(WARSAW).toOffsetDateTime();
         OffsetDateTime end3 = start3.plusMinutes(90);
@@ -307,6 +308,19 @@ class LaundryAndKeyDeskE2ETest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.status").value("CONFIRMED"));
+    }
+
+    /**
+     * Trzy przyszłe daty w jednym tygodniu kalendarzowym pon–niedz. (BR-01).
+     * Jeśli w bieżącym tygodniu zostały mniej niż trzy dni, używamy poniedziałku
+     * tygodnia następnego — wszystkie daty mieszczą się wtedy w horyzoncie 7 dni.
+     */
+    private static List<LocalDate> threeDatesInOneCalendarWeek() {
+        LocalDate today = LocalDate.now(WARSAW);
+        LocalDate first = today.getDayOfWeek().getValue() <= DayOfWeek.THURSDAY.getValue()
+                ? today.plusDays(1)
+                : today.with(DayOfWeek.MONDAY).plusWeeks(1);
+        return List.of(first, first.plusDays(1), first.plusDays(2));
     }
 
     private String bookingJson(UUID machineId, OffsetDateTime start, OffsetDateTime end) throws Exception {

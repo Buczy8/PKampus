@@ -27,6 +27,7 @@ import pl.edu.pk.pkampus.modules.user.UserRole;
 import pl.edu.pk.pkampus.modules.user.UserStatus;
 import pl.edu.pk.pkampus.security.jwt.JwtService;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -37,7 +38,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -87,6 +88,9 @@ class RoomBookingIntegrationTest {
     @MockitoBean
     private EmailService emailService;
 
+    @MockitoBean
+    private Clock clock;
+
     private Dormitory dorm1;
     private Dormitory dorm2;
     private ThematicRoom room1;
@@ -98,6 +102,9 @@ class RoomBookingIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        // Most tests use real time; the one testing "already ended" overrides it.
+        when(clock.instant()).thenAnswer(invocation -> Instant.now());
+
         dorm1 = dormitoryRepository.save(Dormitory.builder()
                 .name("DS Rooms Book 1")
                 .code("RB-" + UUID.randomUUID().toString().substring(0, 4))
@@ -311,27 +318,26 @@ class RoomBookingIntegrationTest {
     @Test
     @DisplayName("Second booking same day allowed after first has ended")
     void secondSameDayAllowedAfterFirstEnded() throws Exception {
-        LocalDate day = LocalDate.now(WARSAW);
-        Instant pastStart = day.atTime(6, 0).atZone(WARSAW).toInstant();
-        Instant pastEnd = day.atTime(7, 0).atZone(WARSAW).toInstant();
-        // Only meaningful if those hours are already in the past today
-        assumeTrue(pastEnd.isBefore(Instant.now()), "needs wall-clock past morning window");
+        // Arrange — the clock is frozen at noon on a fixed day, so both the ended
+        // slot and the new one are deterministic regardless of wall-clock time.
+        LocalDate day = LocalDate.of(2026, 12, 5);
+        when(clock.instant()).thenReturn(day.atTime(12, 0).atZone(WARSAW).toInstant());
 
         roomBookingRepository.save(RoomBooking.builder()
                 .room(room1)
                 .user(resident)
-                .startTime(pastStart)
-                .endTime(pastEnd)
+                .startTime(day.atTime(9, 0).atZone(WARSAW).toInstant())
+                .endTime(day.atTime(10, 0).atZone(WARSAW).toInstant())
                 .participantsCount(2)
                 .purpose("Wcześniejsza")
                 .status(RoomBookingStatus.CONFIRMED)
                 .termsAccepted(true)
                 .build());
 
-        ZonedDateTime laterStart = day.atTime(16, 0).atZone(WARSAW);
-        ZonedDateTime laterEnd = day.atTime(18, 0).atZone(WARSAW);
-        assumeTrue(laterStart.toInstant().isAfter(Instant.now()), "needs future evening slot");
+        ZonedDateTime laterStart = day.atTime(14, 0).atZone(WARSAW);
+        ZonedDateTime laterEnd = day.atTime(16, 0).atZone(WARSAW);
 
+        // Act & Assert
         mockMvc.perform(post("/api/v1/rooms/bookings")
                         .header("Authorization", bearer(resident))
                         .contentType(MediaType.APPLICATION_JSON)

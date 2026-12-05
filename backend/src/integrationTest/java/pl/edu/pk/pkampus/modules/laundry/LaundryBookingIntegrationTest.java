@@ -24,6 +24,7 @@ import pl.edu.pk.pkampus.modules.user.UserRole;
 import pl.edu.pk.pkampus.modules.user.UserStatus;
 import pl.edu.pk.pkampus.security.jwt.JwtService;
 
+import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -31,6 +32,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -225,9 +227,10 @@ class LaundryBookingIntegrationTest {
     @Test
     @DisplayName("Third active booking in the same calendar week returns 422")
     void calendarWeekLimitReturns422() throws Exception {
-        OffsetDateTime s1 = slotStart(1, LocalTime.of(7, 0));
-        OffsetDateTime s2 = slotStart(2, LocalTime.of(7, 0));
-        OffsetDateTime s3 = slotStart(3, LocalTime.of(7, 0));
+        List<LocalDate> dates = threeDatesInOneCalendarWeek();
+        OffsetDateTime s1 = dates.get(0).atTime(LocalTime.of(7, 0)).atZone(WARSAW).toOffsetDateTime();
+        OffsetDateTime s2 = dates.get(1).atTime(LocalTime.of(7, 0)).atZone(WARSAW).toOffsetDateTime();
+        OffsetDateTime s3 = dates.get(2).atTime(LocalTime.of(7, 0)).atZone(WARSAW).toOffsetDateTime();
 
         bookOk(resident, machine1.getId(), s1, s1.plusMinutes(90));
         bookOk(resident, machine1.getId(), s2, s2.plusMinutes(90));
@@ -375,6 +378,19 @@ class LaundryBookingIntegrationTest {
 
     private String bearer(User user) {
         return "Bearer " + jwtService.generateToken(user);
+    }
+
+    /**
+     * Three future dates in a single Monday–Sunday calendar week (BR-01), always within
+     * the 7-day booking horizon. Falls back to next week when the current week has
+     * fewer than three remaining days.
+     */
+    private static List<LocalDate> threeDatesInOneCalendarWeek() {
+        LocalDate today = LocalDate.now(WARSAW);
+        LocalDate first = today.getDayOfWeek().getValue() <= DayOfWeek.THURSDAY.getValue()
+                ? today.plusDays(1)
+                : today.with(DayOfWeek.MONDAY).plusWeeks(1);
+        return List.of(first, first.plusDays(1), first.plusDays(2));
     }
 
     private static OffsetDateTime slotStart(int daysAhead, LocalTime time) {
