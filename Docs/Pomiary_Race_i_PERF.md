@@ -1,4 +1,4 @@
-# Pomiary race condition i PERF — rezerwacje pralni (PostgreSQL 16)
+# Pomiary race condition, PERF bazy i pełnej ścieżki HTTP — rezerwacje pralni (PostgreSQL 16)
 
 Data pomiaru: 2026-12-06. Środowisko: lokalny `docker compose` (`pkampus-db`, `postgres:16-alpine`, wersja serwera 16.15). Żadne zmiany schematu ani migracje Flyway nie zostały dodane — skrypty tworzą wyłącznie dane testowe i usuwają je po pomiarze.
 
@@ -23,6 +23,8 @@ Pliki (folder `Docs/benchmarks/`):
 | `04_cleanup.sql` | usunięcie wyłącznie wierszy fixture'u |
 | `05_read_q1.sql`, `06_read_q2.sql` | skrypty odczytu do pomiaru przepustowości |
 | `run_bench.sh` | orkiestracja całego pomiaru na lokalnym compose |
+| `07_http_perf.js` | skrypt k6: jednorazowe logowanie w `setup()`, pomiar grafiku i feedu, progi p(95)/p(99) |
+| `run_http_perf.sh` | orkiestracja pomiaru HTTP przez Caddy; zapis wyników do `http_perf_results.txt` |
 
 ## 2. Środowisko
 
@@ -85,7 +87,7 @@ Różnica ~5× w TPS i ~5× w opóźnieniu. Jest to pomiar samej bazy (bez HTTP,
 1. **ADR-02 jest skuteczny** — 16 i 64 równoległe żądania dały dokładnie jedno zwycięstwo i 15/63 odrzuceń na poziomie silnika bazy. Nie trzeba żadnego dodatkowego locka w Javie.
 2. Uwaga: testy integracyjne na H2 nie wykonują V12 i nie mają `btree_gist`/`EXCLUDE`; ten raport jest jedynym dowodem działania ochrony na prawdziwym PostgreSQLu.
 
-## 7. Powtarzanie pomiaru
+## 7. Powtarzanie pomiaru bazy (PostgreSQL)
 
 ```bash
 # wymaga: .env oraz `docker compose up -d`
@@ -95,3 +97,82 @@ Różnica ~5× w TPS i ~5× w opóźnieniu. Jest to pomiar samej bazy (bez HTTP,
 Skrypt: czyści poprzedni fixture → ładuje 10 000 slotów → robi `EXPLAIN ANALYZE` → odpala wyścig 16 i 64 klientów → mierzy odczyt → czyści fixture. Po zakończeniu `laundry_bookings` wraca do 7 wierszy, a użytkownik/maszyna testowa są usunięte. Czyszczenie jest oparte na stałych UUID-y, więc nie rusza danych demo.
 
 **Ograniczenia:** wyniki z lokalnego kontenera na hoście deweloperskim, z `fsync=on` i domyślnymi parametrami pamięci; nie są to wyniki produkcyjne. `pg_stat_statements` nie jest włączony, dlatego zamiast niego użyto `EXPLAIN ANALYZE` i dedykowanych skryptów pgbench.
+
+## 8. Pomiar pełnej ścieżki HTTP (Grafana k6, NFR-PERF-01)
+
+Pomiary z rozdziałów 4–5 dotyczą samej bazy i są górną granicą dla warstwy SQL. Aby domknąć NFR-PERF-01, mierzymy pełną ścieżkę żądania:
+
+```
+k6 -> Caddy (zakończenie TLS) -> Spring Security (podpis JWT, lista unieważnień,
+      45-sekundowy cache użytkownika) -> PostgreSQL 16 -> DTO -> JSON -> Caddy -> k6
+```
+
+Badane endpointy (obie operacje odczytu z NFR, rola `RESIDENT`):
+
+| Endpoint | Parametry | Uwaga |
+|----------|-----------|-------|
+| `GET /api/v1/laundry/schedule` | `from`, `to` (ISO data) | zakres liczony relatywnie: UTC today +1 … +5, zawsze w 7-dniowym horyzoncie APIs (UTC+1/+2 dla Europe/Warsaw) |
+| `GET /api/v1/posts` | `page=0`, `size=20` | domyślny feed (`status=ACTIVE`) |
+
+### 8.1. Metodyka i metryki
+
+- `setup()` wykonuje się **dokładnie raz** na cały przebieg: pobiera JWT, robi dwa „rozgrzewające" żądania (cache użytkownika 45 s, JPA, bufory Postgresa) i zwraca nagłówek `Authorization` do wszystkich VU. Dzięki temu logowanie nie wchodzi do mierzonych percentyli i nie przekracza limitu **5 logowań/min/IP** (Bucket4j, `AuthRateLimitFilter`).
+- `http_req_duration{endpoint:...}` — czas od momentu nawiązania połączenia do ostatniego bajtu (`sending + waiting + receiving`). Obejmuje Caddy, filtry bezpieczeństwa, zapytanie i serializację, **ale nie obejmuje TCP + TLS handshake**. To główna miara zgodności z NFR.
+- `full_request_ms{endpoint:...}` — własny `Trend` sumujący `blocked + connecting + tls_handshaking + sending + waiting + receiving` z `Response.timings`, czyli pełny czas widziany przez klienta, z zakończeniem TLS w Caddy. Przy keep-alive handshake występuje tylko przy pierwszym żądaniu na nowym połączeniu.
+- `summaryTrendStats` wymusza w podsumowaniu **p(95) i p(99)** (domyślnie k6 pokazuje tylko p(90)/p(95)).
+- Progi: `p(95)<200` i `p(99)<200` na `http_req_duration` dla obu endpointów (NFR), `p(95)<200` na pełnej ścieżce oraz `checks=100%`. Skrypt kończy się kodem niezerowym, gdy któryś próg nie przejdzie.
+- Domyślne obciążenie „normalne": 10 VU × 1 iteracja/s = ok. 20 żądań/s. Token dostępu waży 15 min, więc `DURATION` musi być krótsze (domyślnie 2 min).
+
+### 8.2. Uruchomienie
+
+```bash
+# wymaga k6: https://grafana.com/docs/k6/latest/set-up/install-k6/
+# opcjonalnie: BASE_URL, EMAIL, PASSWORD, VUS, DURATION
+./Docs/benchmarks/run_http_perf.sh
+```
+
+Domyślny `BASE_URL=https://api.pkampus.me` (domena z `infra/caddy/Caddyfile`); domyślne konto demo `student.kowalski@student.pk.edu.pl` / `pkampus` pochodzi z migracji V13. Wynik konsoli zapisywany jest do `Docs/benchmarks/http_perf_results.txt`. Kolejne uruchomienia w tej samej minucie z tego samego IP mogą zostać zablokowane przez Bucket4j — wtedy odczekać minutę.
+
+Wariant lokalny (bez Caddy): `BASE_URL=http://localhost:8080 ./Docs/benchmarks/run_http_perf.sh` przy uruchomionym backendzie — mierzy wtedy filtry Spring Security, bazę i JSON, ale nie zakończenie TLS. Pełna ścieżka z Caddy wymaga środowiska produkcyjnego z `DOMAIN` z `infra/caddy/Caddyfile`.
+
+Poniższy pomiar wykonano lokalnie **z pełnym zakończeniem TLS**: backend na czystej bazie `pkampus_perf_db` (osobna baza, żeby nie ruszać danych deweloperskich i uniknąć konfliktu V13) oraz kontener Caddy z `tls internal` na `:8443`, proxy'ujący na `host.docker.internal:8080`. Dla certyfikatu self-signed użyto `INSECURE_TLS=1` (flaga `--insecure-skip-tls-verify`; na domenie produkcyjnej jej nie używamy).
+
+Odtworzenie środowiska (raz, przed pomiarem):
+
+```bash
+# 1. osobna, czysta baza (V13 dodaje demo konto RESIDENT)
+set -a; . ./.env; set +a
+docker compose exec -T pkampus-db psql -U "$DB_USER" -d "$POSTGRES_DB" \
+  -c "CREATE DATABASE pkampus_perf_db OWNER $DB_USER;"
+
+# 2. backend z tą bazą (katalog backend/)
+set -a; . ../.env; set +a
+SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/pkampus_perf_db ./gradlew bootRun
+
+# 3. Caddy z własnym certyfikatem TLS, :8443 -> host:8080
+docker run -d --name pkampus-caddy-local --add-host=host.docker.internal:host-gateway \
+  -p 8443:443 caddy:2-alpine sh -c 'printf "%s\n" "localhost:443 {" "  tls internal" \
+  "  reverse_proxy host.docker.internal:8080" "}" > /etc/caddy/Caddyfile && \
+  exec caddy run --config /etc/caddy/Caddyfile'
+```
+
+Właściwy pomiar:
+
+```bash
+BASE_URL=https://localhost:8443 INSECURE_TLS=1 VUS=10 DURATION=2m ./Docs/benchmarks/run_http_perf.sh
+```
+
+### 8.3. Wyniki
+
+Data pomiaru: 2026-12-11. Środowisko: host deweloperski (12 × i5-12450H, 15 GiB RAM), backend Spring Boot 3.5 na JDK 21, PostgreSQL 16.15 w Dockerze, Caddy 2 w Dockerze z `tls internal`, k6 1.5.0. Obciążenie: 10 VU przez 2 minuty, 1173 iteracje, **2349 żądań**, 19,37 req/s, `checks` 100%, `http_req_failed` 0%.
+
+| Endpoint | VU / czas | p(95) `http_req_duration` | p(99) `http_req_duration` | p(95) `full_request_ms` | p(99) `full_request_ms` | Błędy | Wynik progów |
+|----------|-----------|---------------------------|---------------------------|--------------------------|--------------------------|-------|--------------|
+| `laundry/schedule` | 10 / 2 min | **33,44 ms** | **41,02 ms** | 34,03 ms | 42,86 ms | 0 | ✓ p(95), p(99) < 200 ms |
+| `posts` | 10 / 2 min | **17,35 ms** | **21,71 ms** | 17,35 ms | 21,72 ms | 0 | ✓ p(95), p(99) < 200 ms |
+
+Dodatkowe statystyki z podsumowania: `http_req_duration` średnio 12,23 ms, mediana 11,09 ms, max 285,34 ms (pojedynczy outlier; p(99) = 38,11 ms), `http_req_waiting` (TTFB) wliczone w powyższe czasy. Pełne podsumowanie k6 zachowane w `Docs/benchmarks/http_perf_results.txt`.
+
+**Wniosek:** oba odczyty z NFR-PERF-01 mieszczą się w 200 ms zarówno dla ścieżki backendowej (`http_req_duration`), jak i pełnej ścieżki klienta z handshakiem TLS w Caddy (`full_request_ms`). Wymaganie jest spełnione przy normalnym obciążeniu sieci lokalnej ( ~20 żądań/s).
+
+**Uwaga o środowisku produkcyjnym:** próbny pomiar przez publiczną domenę `api.pkampus.me` z maszyny deweloperskiej dał czasy rzędu 300 ms–13 s (`posts` ~325 ms, `schedule` 4–13 s). Wynika to z internetowego RTT do Azure oraz dostępu backendu do Supabase, a nie z samej aplikacji — nie jest to „sieć lokalna" z definicji NFR, więc tych liczb nie stosujemy do oceny wymagania. Do weryfikacji prodowej należy uruchomić skrypt z maszyny w tej samej sieci co VM (np. przez SSH tunel), bez zmiany progów.
