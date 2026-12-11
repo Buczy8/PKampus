@@ -40,14 +40,7 @@ flowchart TB
 
 Diagram dekomponuje system PKampus na odrębne jednostki oprogramowania i magazyny danych zgodnie z modelem C4. W architekturze systemu wyróżnia się:
 1. **Kontener kliencki (PWA SPA):** Aplikacja React / TypeScript + Tailwind CSS (komponenty funkcyjne, RWD Mobile-First) wykonywana w przeglądarce lub jako zainstalowane PWA (smartfon / komputer).
-2. **Kontenery serwerowe (Docker Host: VPS PK w profilu produkcyjnym lub stacja robocza w profilu demonstracyjnym):** Zespół 5 długowiecznych kontenerów usługowych zarządzanych przez Docker Compose w odizolowanej sieci mostkowej `pkampus-net` (plus job inicjalizacyjny `pkampus-minio-init` oraz opcjonalny `pkampus-certbot` w profilu produkcyjnym — łącznie 7 serwisów w `docker-compose.yml`):
-   - `pkampus-proxy` (Nginx Alpine z wieloetapowym buildem z `node:20-alpine`) – brama wejściowa serwera, terminacja TLS 1.3, serwowanie wbudowanych skompilowanych zasobów statycznych PWA (`/usr/share/nginx/html`) oraz reverse proxy dla ścieżek `/api/*` (prefiks obejmujący `/api/v1/*`),
-   - `pkampus-backend` (Spring Boot) – warstwa logiki biznesowej REST API,
-   - `pkampus-db` (PostgreSQL) – relacyjna baza danych,
-   - `pkampus-minio` (MinIO S3) – magazyn obiektowy na zdjęcia usterek i awatary,
-   - `pkampus-mailpit` (Mailpit) – lokalny serwer SMTP na potrzeby deweloperskie i testowe,
-   - `pkampus-minio-init` (job one-shot `minio/mc`) – inicjalizacja bucketów i użytkownika aplikacyjnego (bez `restart`, poza `NFR-REL-01`),
-   - `pkampus-certbot` (profil `production`) – odnawianie TLS Let's Encrypt na VPS PK.
+2. **Usługi serwerowe (stan aktualny, 2026-12-11):** `docker-compose.yml` zarządza w sieci `pkampus-net` trzema długowiecznymi kontenerami — `pkampus-db` (PostgreSQL), `pkampus-minio` (S3) i `pkampus-mailpit` (SMTP) — oraz jednorazowym jobem `pkampus-minio-init`. Backend (`./gradlew bootRun`) i frontend (`npm run dev`) działają na hoście. `docker-compose.prod.yml` uruchamia na maszynie wirtualnej Azure `pkampus-backend`, `pkampus-minio` i `pkampus-caddy` (zakończenie TLS); SPA jest hostowana na Vercel, baza to Supabase, a e-mail wysyła Resend. Kontenery `pkampus-proxy` i `pkampus-certbot` z wcześniejszej wersji dokumentacji nie istnieją w repozytorium.
 
 ```mermaid
 %%{init: {'flowchart': {'curve': 'stepBefore'}}}%%

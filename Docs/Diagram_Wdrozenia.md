@@ -1,5 +1,7 @@
 # Diagram Wdrożenia Systemu PKampus (UML Deployment Diagram)
 
+> **Stan implementacji (2026-12-11):** źródłem prawdy są pliki `docker-compose.yml` (lokalnie tylko PostgreSQL, MinIO + job init, Mailpit; backend i frontend działają na hoście) oraz `docker-compose.prod.yml` (VM Azure z backendem i Caddy). Produkcja jest rozproszona: SPA na Vercel, baza Supabase, e-mail przez Resend. Diagram i listingi w rozdz. 2–6 przedstawiają projektową wizję pełnej konteneryzacji i **nie odpowiadają dosłownie** aktualnym plikom Compose — nie istnieją kontenery `pkampus-proxy`/`pkampus-certbot` ani wolumeny `letsencrypt_certs`/`certbot_challenge`.
+
 ---
 
 ## 1. Wprowadzenie i Cel Diagramu Wdrożenia
@@ -136,7 +138,7 @@ Zgodnie z zasadą bezstanowości kontenerów aplikacyjnych (ang. *Stateless Cont
 
 ## 6. Produkcyjna Konfiguracja Orkiestracji: `docker-compose.yml`
 
-Poniższy deklaratywny plik konfiguracyjny stanowi referencyjną implementację środowiska wdrożeniowego PKampus:
+Poniższy listing jest archiwalną propozycją pełnej konteneryzacji (z kontenerem `pkampus-proxy` i `pkampus-certbot`); **aktualną implementacją** są pliki `docker-compose.yml` i `docker-compose.prod.yml` opisane na początku dokumentu. Listing zachowano jako koncepcję rozwojową:
 
 ```yaml
 # Compose Spec (bez klucza `version` — obsolete od Compose v2)
@@ -434,17 +436,17 @@ services:
 
 | Identyfikator Wymagania | Nazwa Wymagania | Realizacja w Architekturze Wdrożeniowej | Status |
 | :--- | :--- | :--- | :--- |
-| **NFR-DEP-01** | Wdrożenie i konteneryzacja (IaC) | Kompletne środowisko (React PWA, Nginx, Spring Boot, PostgreSQL, MinIO, Mailpit) spakowane i uruchamiane pojedynczym poleceniem `docker compose up -d`, gwarantując 100% spójności między dev/test a VPS PK. | Zgodny |
+| **NFR-DEP-01** | Wdrożenie i konteneryzacja (IaC) | `docker-compose.yml` uruchamia jednym poleceniem infrastrukturę lokalną (PostgreSQL, MinIO + init, Mailpit); backend i frontend startują osobno na hoście. Produkcja (`docker-compose.prod.yml` + Terraform/Ansible) jest rozproszona: Vercel, VM Azure z Caddy i backendem, Supabase, Resend — nie jest to pojedynczy Compose. | Zgodny (wymaganie doprecyzowane) |
 | **NFR-SEC-01** | Bezpieczeństwo sesji (JWT Bearer) | JWT w nagłówku `Authorization` (TTL 15 min); brak sesji cookie — CSRF cookie-based nie dotyczy; klucz `JWT_SECRET` wymagany z env (bez fallbacku w compose); blacklist Caffeine + rate-limit Bucket4j w `pkampus-backend` (in-memory, bez dodatkowych kontenerów). | Zgodny |
 | **NFR-SEC-02** | Ochrona poświadczeń (BCrypt) | Bezpieczne haszowanie haseł algorytmem BCrypt z soleniem po stronie Spring Security przed utrwaleniem w relacyjnej bazie danych PostgreSQL. | Zgodny |
 | **NFR-SEC-03** | Bezpieczeństwo plików (MinIO S3) | Walidacja MIME/rozmiaru w API; buckety `MINIO_BUCKET_ISSUES` / `MINIO_BUCKET_AVATARS` prywatne; brak anonymous download. | Zgodny |
-| **NFR-SEC-04** | Szyfrowanie transmisji sieciowej (TLS 1.3 / HTTPS) | Nginx Reverse Proxy (`pkampus-proxy`) jako jedyny publiczny punkt styku wymusza protokół HTTPS, szyfrowanie TLS 1.3, nagłówek HSTS oraz polityki CSP i anty-clickjacking. W profilu produkcyjnym (VPS PK) certyfikaty dostarcza Let's Encrypt z automatycznym odnawianiem przez kontener `pkampus-certbot` (profil `production`). W profilu demonstracyjnym (obrona pracy) stosowane są certyfikaty lokalne self-signed/mkcert lub kontekst Secure Context localhost (W3C), co gwarantuje pełną autonomiczność od infrastruktury zewnętrznej i 100% niezawodności. | Zgodny |
+| **NFR-SEC-04** | Szyfrowanie transmisji sieciowej (TLS 1.3 / HTTPS) | W produkcji publicznym punktem styku jest Caddy (`infra/caddy/Caddyfile`): TLS 1.3 z automatycznymi certyfikatami Let's Encrypt, HSTS, X-Frame-Options, X-Content-Type-Options, Referrer-Policy i CSP. Lokalnie backend i frontend komunikują się przez HTTP na `localhost`; pomiar NFR-PERF-01 używa lokalnego Caddy z certyfikatem self-signed. Kontener `pkampus-certbot` nie jest używany. | Zgodny |
 | **NFR-SEC-05** | Izolacja sieciowa bazy danych i magazynu | Baza PostgreSQL oraz MinIO nie publikują portów na interfejsie publicznym serwera; komunikacja backendu z bazą i storage odbywa się wyłącznie wewnątrz izolowanej sieci `pkampus-net`. | Zgodny |
-| **NFR-SEC-06** | XSS / SQL Injection | Parametryzowane JPA + CSP/HSTS na Nginx; escapowanie danych w UI. | Zgodny |
+| **NFR-SEC-06** | XSS / SQL Injection | Parametryzowane zapytania JPA + escapowanie danych w UI; nagłówki CSP i X-Content-Type-Options ustawiane przez Caddy w produkcji. | Zgodny |
 | **NFR-CONC-01** | Współbieżność i integralność transakcyjna | Mechanizmy transakcyjne Spring Data JPA oraz ograniczenia wykluczające PostgreSQL `EXCLUDE USING gist` (`chk_laundry_no_overlap`, `chk_room_no_overlap`) wykluczają nakładanie przedziałów rezerwacji w warunkach współbieżnych. | Zgodny |
-| **NFR-PERF-01** | Czas odpowiedzi interfejsu i backendu | Zasoby PWA buforowane w Service Workerze klienta; Nginx kompresuje assety (Gzip/Brotli); zapytania bazy wsparte indeksami B-drzewa, co gwarantuje czasy odpowiedzi < 200 ms. | Zgodny |
+| **NFR-PERF-01** | Czas odpowiedzi interfejsu i backendu | Pomiar k6 pełnej ścieżki HTTP (10 VU, 2 min) przez lokalny Caddy: `laundry/schedule` p(95)=33,44 ms, p(99)=41,02 ms; `posts` p(95)=17,35 ms, p(99)=21,71 ms — poniżej 200 ms. Szczegóły w `Docs/Pomiary_Race_i_PERF.md`, rozdz. 8. | Zgodny (zmierzone) |
 | **NFR-USAB-01** | Mobilność i instalowalność (PWA) | Architektura Progressive Web App umożliwia instalację ikony na ekranie głównym smartfona bez sklepów z aplikacjami oraz bezpośredni dostęp do systemowego API aparatu fotograficznego. | Zgodny |
 | **NFR-A11Y-01** | Dostępność WCAG 2.1 AA (zakres MVP) | Kontrast, fokus i etykiety na krytycznych widokach; pełny audit AA poza MVP. | Zgodny (SHOULD) |
-| **NFR-REL-01** | Niezawodność i samonaprawa usług | Healthcheck + `restart: unless-stopped` dla usług rdzeniowych (proxy, backend, db, minio, mailpit). Job `pkampus-minio-init` jest kontenerem jednorazowym bez healthcheck; `pkampus-certbot` (profil `production`) ma `restart: unless-stopped` bez healthcheck. | Zgodny |
+| **NFR-REL-01** | Niezawodność i samonaprawa usług | `docker-compose.yml`: healthcheck + `restart: unless-stopped` dla `pkampus-db`, `pkampus-minio`, `pkampus-mailpit`; `pkampus-minio-init` jest jednorazowy. `docker-compose.prod.yml`: analogicznie `pkampus-backend`, `pkampus-minio`, `pkampus-caddy` (backend i Caddy z healthcheck). Kontener `pkampus-certbot` nie jest używany. | Zgodny |
 | **NFR-REL-02** | Trwałość danych (Data Persistence) | Baza danych i pliki MinIO utrwalane są w dedykowanych wolumenach Docker (`pg_data`, `minio_data`), co zabezpiecza stan aplikacji przed aktualizacjami i restartami obrazów kontenerowych. | Zgodny |
 | **NFR-REL-03** | Cykliczne zadania w tle (Scheduler) | Wbudowany harmonogram Spring Boot (`ReservationScheduler`, `@Scheduled`, cron co 1 min) w kontenerze `pkampus-backend` egzekwuje regułę 15 min (`AUTO_CANCELLED_15MIN`) oraz czyści przedawnione tokeny; współdzielony cykl życia i healthcheck backendu. | Zgodny |

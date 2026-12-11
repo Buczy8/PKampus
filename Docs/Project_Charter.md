@@ -41,7 +41,7 @@
 ## 5. Integracje i otoczenie systemowe
 * **Lokalny Object Storage (MinIO S3):** Kontener MinIO w ramach Docker Compose do przechowywania plików multimedialnych (zdjęcia do wirtualnej karty mieszkańca oraz dokumentacja fotograficzna zgłaszanych usterek).
 * **Serwis poczty elektronicznej (SMTP / Mailpit):** Lokalny/darmowy serwer SMTP do powiadomień systemowych (potwierdzenia konta, reset hasła, powiadomienia o zmianie statusu usterki).
-* **Granice systemu:** System projektowany w architekturze dwuprofilowej: (1) **profil demonstracyjny (lokalny / obrona pracy)** — w pełni autonomiczny i samowystarczalny pakiet kontenerowy uruchamiany lokalnie na stacji roboczej (localhost, certyfikaty lokalne/self-signed), bez twardych zależności od zewnętrznych API czy sieci kampusowej Politechniki, co gwarantuje 100% niezawodności podczas demonstracji i obrony pracy inżynierskiej; (2) **profil produkcyjny (środowisko docelowe)** — wdrożenie na serwerze uczelnianym VPS PK pod domeną uczelni, ze zautomatyzowaną terminacją TLS 1.3 przez Let's Encrypt (kontener certbot).
+* **Granice systemu:** System ma dwa rzeczywiste tryby uruchomienia: (1) **środowisko lokalne (demonstracja / obrona pracy)** — `docker compose up -d` uruchamia PostgreSQL, MinIO i Mailpit, natomiast backend (`./gradlew bootRun`) i frontend (`npm run dev`) działają na hoście; frontend komunikuje się z API przez proxy Vite na `localhost`, a pomiar pełnej ścieżki HTTPS wykorzystuje lokalny Caddy z certyfikatem self-signed; (2) **środowisko produkcyjne** — rozproszone wdrożenie automatyzowane przez Terraform i Ansible: SPA na Vercel, backend JAR na maszynie wirtualnej Azure za Caddy (TLS 1.3, Let's Encrypt), baza Supabase i SMTP Resend. Nie istnieje jeden plik Docker Compose obejmujący całą produkcję.
 
 ## 6. Wymagania pozafunkcjonalne i standardy jakościowe
 * **Wydajność i współbieżność:** Czas odpowiedzi API < 200 ms dla operacji odczytu; obsługa transakcyjności i blokad (optymistycznych/pesymistycznych) na poziomie PostgreSQL/JPA przy rezerwacjach slotów pralek i salek w celu wyeliminowania podwójnych rezerwacji (race conditions / overbooking).
@@ -54,17 +54,17 @@
   * Architektura Mobile-First dla widoków mieszkańca (pełna wygoda obsługi ze smartfona).
   * Dostosowanie widoków recepcji i panelu administracyjnego pod ekrany desktopowe i tablety.
   * Podstawowa dostępność zgodna z wybranymi kryteriami WCAG 2.1 AA (kontrast, fokus klawiaturowy, etykiety formularzy) — szczegóły w NFR-A11Y-01.
-* **Niezawodność i konteneryzacja:** Całość usług środowiska (brama Nginx serwująca frontend React PWA, backend Spring Boot, relacyjna baza danych PostgreSQL, magazyn obiektowy MinIO S3 oraz serwer pocztowy Mailpit) uruchamiana i orkiestrowana przy użyciu pojedynczego polecenia `docker compose up -d` (zgodnie z NFR-DEP-01).
+* **Niezawodność i konteneryzacja:** Jednym poleceniem `docker compose up -d` uruchamiana jest infrastruktura lokalna (PostgreSQL, MinIO z jobem inicjalizacyjnym, Mailpit); aplikacje startują osobno na hoście. Produkcja jest orkiestrowana przez IaC (Terraform + Ansible) jako zestaw usług rozproszonych (Vercel, VM Azure + Caddy, Supabase, Resend) — zgodnie z doprecyzowanym NFR-DEP-01.
 
 ## 7. Założenia, ograniczenia i technologie
 * **Stos technologiczny:**
   * **Frontend:** React / PWA (nowoczesny UI, komponenty funkcyjne, stylizacja Tailwind CSS, responsywność RWD, instalowalność PWA).
-  * **Brama wejściowa serwera (Reverse Proxy):** Nginx (terminacja TLS 1.3, nagłówki bezpieczeństwa CSP/HSTS wg NFR-SEC-04, serwowanie skompilowanych zasobów PWA oraz proxy dla ścieżek `/api/*`).
+  * **Brama wejściowa serwera (Reverse Proxy):** Caddy (`infra/caddy/Caddyfile`) — terminacja TLS 1.3 z Let's Encrypt, nagłówki HSTS/CSP i proxy `/api/*` do backendu na VM Azure; frontend PWA jest hostowany na Vercel. Lokalnie `/api/*` proxy'uje dev serwer Vite.
   * **Backend:** Java 21 (LTS) + Spring Boot (Spring Web, Spring Security, Spring Data JPA, Hibernate, Maven).
   * **Baza danych:** PostgreSQL 16 (relacyjny model danych, integralność referencyjna, transakcje ACID, ograniczenia `EXCLUDE USING gist`).
   * **Magazyn obiektowy:** MinIO S3 (kompatybilny z AWS S3 API, prywatne buckety zdjęć kart i usterek).
   * **Serwer pocztowy:** Mailpit (lokalny serwer SMTP do powiadomień e-mail i testowania bez ryzyka spamu).
-  * **Konteneryzacja i orkiestracja:** Docker & Docker Compose (sieć mostkowa `pkampus-net`, wolumeny trwałe `pg_data`, `minio_data`, `letsencrypt_certs`, `certbot_challenge` — por. `Diagram_Wdrozenia.md`).
+  * **Konteneryzacja i orkiestracja:** Docker & Docker Compose (sieć mostkowa `pkampus-net`, wolumeny `pg_data` i `minio_data` w środowisku lokalnym oraz `caddy_data`/`caddy_config` w produkcji — por. `docker-compose.yml`, `docker-compose.prod.yml`).
 * **Ograniczenia zasobowe i budżetowe:**
   * Projekt realizowany jednoosobowo w ramach pracy inżynierskiej w horyzoncie czasowym jednego semestru akademickiego.
   * Budżet finansowy: 0 PLN (wykorzystanie wyłącznie technologii Open Source, narzędzi darmowych, darmowych certyfikatów Let's Encrypt oraz lokalnego/uczelnianego środowiska wdrożeniowego).
@@ -78,7 +78,7 @@
   * Czas zgłoszenia usterki oraz czas rezerwacji slotu pralki przez mieszkańca skrócony do poniżej 30 sekund z poziomu smartfona.
   * Brak jakichkolwiek podwójnych rezerwacji na ten sam slot czasowy dla danego zasobu (pralka / salka).
 * **Kryteria odbioru (Definition of Done pracy inżynierskiej):**
-  * Bezbłędne, w pełni zautomatyzowane uruchomienie całego stosu (brama Nginx z PWA + Spring Boot + PostgreSQL + MinIO + Mailpit) za pomocą pojedynczego polecenia `docker compose up -d` (zgodnie z NFR-DEP-01).
+  * Bezbłędne uruchomienie lokalnej infrastruktury jednym poleceniem `docker compose up -d`, aplikacji na hoście oraz sprawne wdrożenie produkcyjne przez IaC na usługi rozproszone (zgodnie z doprecyzowanym NFR-DEP-01).
   * Zestaw testów jednostkowych i integracyjnych backendu (JUnit 5, Mockito, Testcontainers lub baza testowa H2/PostgreSQL) weryfikujących poprawność reguł biznesowych (np. walidacja limitów rezerwacji, autoryzacja ról).
   * Przygotowanie bazy danych z przykładowymi danymi początkowymi (seed data dla 2 akademików, pokoi, użytkowników testowych i salek).
   * Kompletna dokumentacja techniczna, architektoniczna i użytkowa zawarta w pisemnej części pracy inżynierskiej oraz bezproblemowa demonstracja scenariusza działania przed komisją egzaminacyjną.
