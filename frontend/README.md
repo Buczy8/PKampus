@@ -30,3 +30,29 @@ If you are developing a production application, we recommend enabling type-aware
 ```
 
 See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+
+## Tests
+
+Vitest lives in `tests/`, mirroring `src/`. Playwright stays in `e2e/`.
+
+```
+tests/
+  setup.ts
+  api/                 client, refresh, errors, types, profile
+  lib/                 auth storage, laundry dates, dashboard agenda
+  components/auth/     login, register, route guard, password rules
+  pages/resident/      resident card
+e2e/
+  auth.spec.ts
+  api-stub.ts
+```
+
+```bash
+npm test          # Vitest: unit and component tests (jsdom + React Testing Library)
+npm run test:watch
+npm run e2e       # Playwright: browser tests; starts Vite on :5173, mocks /api/v1
+npm run e2e:ui
+```
+
+Playwright needs a browser on first run: `npx playwright install --with-deps chromium`.
+E2E tests intercept every `/api/v1/**` request, so no backend, database or MinIO is required.

@@ -1,8 +1,9 @@
 # ==============================================================================
 # PKampus CI (free tier: GitHub Actions + Vercel + Azure + Supabase)
 # ==============================================================================
-# Runs on every push and PR: backend unit + integration tests, frontend lint/build.
-# Integration tests use in-memory H2, so no extra services are needed here.
+# Runs on every push and PR: backend unit + integration tests, frontend
+# unit/component + browser E2E tests, and frontend lint/build.
+# Integration tests use in-memory H2 and E2E mocks the API, so neither needs external services.
 # ==============================================================================
 
 name: ci
@@ -29,7 +30,7 @@ jobs:
       - run: ./gradlew integrationTest --no-daemon
 
   frontend:
-    name: frontend lint + build
+    name: frontend lint + build + tests
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -43,4 +44,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run lint
+      - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
       - run: npm run build
