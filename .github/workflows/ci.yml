@@ -1,10 +1,8 @@
 # ==============================================================================
 # PKampus CI (free tier: GitHub Actions + Vercel + Azure + Supabase)
 # ==============================================================================
-# Runs on every push and PR: fast backend unit tests + frontend lint/build.
-# Mirrors the local gate from AGENTS.md (`make agent-check`).
-# Full integrationTest suite is intentionally NOT here (slow, H2 slice tests
-# run on demand per AGENTS.md: ./gradlew integrationTest --tests "...").
+# Runs on every push and PR: backend unit + integration tests, frontend lint/build.
+# Integration tests use in-memory H2, so no extra services are needed here.
 # ==============================================================================
 
 name: ci
@@ -15,7 +13,7 @@ on:
 
 jobs:
   backend:
-    name: backend unit tests
+    name: backend unit + integration tests
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -28,6 +26,7 @@ jobs:
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew test --no-daemon
+      - run: ./gradlew integrationTest --no-daemon
 
   frontend:
     name: frontend lint + build
