@@ -14,17 +14,17 @@
 
 ## 3. Aktorzy systemu
 * **Mieszkaniec (Student):** Użytkownik zalogowany, przypisany do konkretnego akademika i numeru pokoju. Posiada dostęp do: wirtualnej karty mieszkańca, rezerwacji pralni i salek tematycznych, zgłaszania usterek w swoim pokoju/częściach wspólnych, tablicy ogłoszeń i kalendarza oraz sekcji sąsiedzkiej.
-* **Recepcjonista / Portier:** Pracownik dyżurujący na recepcji. Posiada uprawnienia do: weryfikacji tożsamości mieszkańca (podgląd wirtualnej karty), podglądu bieżących rezerwacji i wydawania kluczy (do pralni, salek), obsługi centralnego rejestru usterek (przekazywanie listy konserwatorowi bez konieczności jego logowania do systemu oraz zmiana statusów napraw zgodnie z cyklem domenowym: *Nowe* → *Przekazane konserwatorowi* → *W trakcie naprawy* → *Naprawione* / *Odrzucone* / *Wymaga części*).
-* **Administrator Domu Studenckiego (ADS / Kierownik DS):** Rola systemowa `DORM_ADMIN` reprezentująca Kierownika DS oraz pracowników Administracji Domu Studenckiego (ADS w rozumieniu regulaminu to jednostka organizacyjna podległa Kierownikowi DS). W MVP MUST: weryfikuje meldunki (`FR-AUTH-02`), konfiguruje **salki** i ich parametry (`FR-ROOM-01` / `FR-PORTAL-03`); **pralki** w MVP pochodzą ze seedu (`FR-LAUND-01` SHOULD UI). SHOULD: blokady kont, sankcje, personel portierni. Publikuje oficjalne ogłoszenia/wydarzenia (SHOULD/COULD wg MoSCoW).
+* **Recepcjonista / Portier:** Pracownik dyżurujący na recepcji. Posiada uprawnienia do: weryfikacji tożsamości mieszkańca (podgląd wirtualnej karty), podglądu bieżących rezerwacji i wydawania kluczy (do pralni, salek), obsługi centralnego rejestru usterek (zmiana statusów napraw przez portiera zgodnie z cyklem domenowym; wydruk listy dla konserwatora nie jest zaimplementowany — `FR-ISSUE-06`, COULD): *Nowe* → *Przekazane konserwatorowi* → *W trakcie naprawy* → *Naprawione* / *Odrzucone* / *Wymaga części*).
+* **Administrator Domu Studenckiego (ADS / Kierownik DS):** Rola systemowa `DORM_ADMIN` reprezentująca Kierownika DS oraz pracowników Administracji Domu Studenckiego (ADS w rozumieniu regulaminu to jednostka organizacyjna podległa Kierownikowi DS). W MVP MUST: weryfikuje meldunki (`FR-AUTH-02`), konfiguruje **salki** i ich parametry (`FR-ROOM-01` / `FR-PORTAL-03`); **pralki** mają katalog początkowy ze seedu oraz panel edycji w administracji DS (`FR-LAUND-01`). SHOULD: blokady kont, sankcje, personel portierni. Publikuje oficjalne ogłoszenia/wydarzenia (SHOULD/COULD wg MoSCoW).
 * **Administrator Główny / Superadmin (AOS / Kierownik OS):** Rola systemowa `SUPER_ADMIN` reprezentująca Kierownika Osiedla Studenckiego oraz pion Administracji Osiedla Studenckiego (centralna jednostka osiedla). Zarządza instancją systemu na poziomie całego miasteczka akademickiego (dodawanie/edycja obiektów akademików, globalne zarządzanie kontami administracyjnymi, publikacja oficjalnych komunikatów ogólnokampusowych w kalendarzu oraz globalna moderacja tablicy ogłoszeń).
-* **System (Harmonogram zadań w tle / Spring Scheduler):** Wewnętrzny, autonomiczny proces systemowy uruchamiany cyklicznie w tle, realizujący automatyczne reguły czasowe (w tym regułę 15 minut zwalniającą nieodebrane sloty pralni i salek oraz unieważnianie przedawnionych tokenów).
+* **System (Harmonogram zadań w tle / Spring Scheduler):** Wewnętrzny, autonomiczny proces systemowy uruchamiany cyklicznie w tle, realizujący automatyczne reguły czasowe: zwalnianie nieodebranych slotów co 1 minutę, codzienne usunięcie przedawnionych tokenów o 03:15 oraz natychmiastowe unieważnienie tokenów przy blokadzie/wymeldowaniu (blacklist w pamięci).
 
 ## 4. Zakres projektu
 * **Co wchodzi w zakres (MVP / In-Scope):**
   * **Moduł Uwierzytelniania i Profili:** Rejestracja/logowanie z podziałem na role (Mieszkaniec, Recepcjonista, Admin Akademika, Superadmin); przypisanie studenta do akademika i pokoju.
   * **Wirtualna Karta Mieszkańca (styl mObywatel):** Widok identyfikacyjny z danymi mieszkańca (zdjęcie, imię, nazwisko, akademik, numer pokoju, status ważności) oraz mechanizmami anty-fraud on-line: zegar serwera, hologram CSS, test dotykowy i kod/kolor dnia (`FR-CARD-02`) do weryfikacji na portierni w 2–3 s bez papierowego laminatu.
-  * **Moduł Rezerwacji Pralni (całkowicie bezpłatny):** Wybór akademika i konkretnej pralki; harmonogram w postaci slotów czasowych zapobiegający nakładaniu się rezerwacji; reguły limitujące (max 2 aktywne = `CONFIRMED`/`KEY_ISSUED` na mieszkańca w tygodniu kalendarzowym, rezerwacja do 7 dni w przód — `BR-01`); podgląd dla recepcji w celu wydania kluczy. Lista pralek w MVP ze seedu bazy (`FR-LAUND-01` SHOULD).
-  * **Moduł Rezerwacji Salek Tematycznych (całkowicie bezpłatny):** Katalog regulaminowych salek w danym akademiku (salka do cichej nauki „Kujon”, bilard, tenis stołowy, salka TV, Funzone, Audio-Video, salka Chillout — `FR-ROOM-02`); podgląd dostępności w kalendarzu i rezerwacja slotów (w fazie MVP ograniczona do mieszkańców zameldowanych w danym DS ze względów logistyki weryfikacji i wydawania kluczy na portierni).
+  * **Moduł Rezerwacji Pralni (całkowicie bezpłatny):** Wybór akademika i konkretnej pralki; harmonogram w postaci slotów czasowych zapobiegający nakładaniu się rezerwacji; reguły limitujące (max 2 aktywne = `CONFIRMED`/`KEY_ISSUED` na mieszkańca w tygodniu kalendarzowym, rezerwacja do 7 dni w przód — `BR-01`); podgląd dla recepcji w celu wydania kluczy. Lista pralek ze seedu bazy oraz panel edycji pralek dla ADS (`FR-LAUND-01`).
+  * **Moduł Rezerwacji Salek Tematycznych (całkowicie bezpłatny):** Katalog regulaminowych salek w danym akademiku (w seedach V13: „Pokoik Cichej Nauki (Kujon)”, „Salka Bilardowa & Chillout”, „Sala nauki DS-2”; ADS może dodawać kolejne — `FR-ROOM-02`); podgląd dostępności w kalendarzu i rezerwacja slotów (w fazie MVP ograniczona do mieszkańców zameldowanych w danym DS ze względów logistyki weryfikacji i wydawania kluczy na portierni).
   * **Moduł Zgłaszania Usterek (Cyfrowy Zeszyt Awarii):** Zgłaszanie problemu przez studenta (kategoria, lokalizacja/pokój, opis, załączenie zdjęcia) oraz personel (części wspólne, automatyczne auto-zgłoszenie przy wyłączeniu pralki/salki z eksploatacji); panel recepcji z rejestrem spraw i zmianą statusów (*Nowe* → *Przekazane konserwatorowi* → *W trakcie* → *Naprawione* itd.); lista własnych zgłoszeń mieszkańca z bieżącym statusem i ostatnią notatką portiera (bez pełnego dziennika w MVP). Wydruk listy dla konserwatora to rozszerzenie COULD (`FR-ISSUE-06`).
   * **Moduł Tablicy Ogłoszeń i Pomocy Sąsiedzkiej (Etap 4 / SHOULD):** Kanały ogłoszeniowe (ogólnokampusowy oraz per akademik); kategorie postów sąsiedzkich; oznaczanie postów jako rozwiązane/usuwanie przez autora — po domknięciu modułów bytowych. Komentarze jednopoziomowe to rozszerzenie COULD (`FR-BOARD-03`).
   * **Moduł Oficjalnych Komunikatów i Kalendarza:** Publikowanie ważnych ogłoszeń przez administrację (np. brak wody/internetu, terminy wymiany pościeli); kalendarz wydarzeń i imprez okolicznościowych na kampusie.
@@ -39,7 +39,7 @@
   * Powiadomienia SMS/push oraz wielopoziomowe wątki komentarzy (komentarze jednopoziomowe pod postami; notatki usterek jako pojedyncze pole `staff_notes` bez historii — `ADR-09`).
 
 ## 5. Integracje i otoczenie systemowe
-* **Lokalny Object Storage (MinIO S3):** Kontener MinIO w ramach Docker Compose do przechowywania plików multimedialnych (zdjęcia do wirtualnej karty mieszkańca oraz dokumentacja fotograficzna zgłaszanych usterek).
+* **Lokalny Object Storage (MinIO S3):** S3-compatible storage (`pgsty/silo`, API MinIO S3) w ramach Docker Compose do przechowywania plików multimedialnych (zdjęcia do wirtualnej karty mieszkańca oraz dokumentacja fotograficzna zgłaszanych usterek).
 * **Serwis poczty elektronicznej (SMTP / Mailpit):** Lokalny/darmowy serwer SMTP do powiadomień systemowych (potwierdzenia konta, reset hasła, powiadomienia o zmianie statusu usterki).
 * **Granice systemu:** System ma dwa rzeczywiste tryby uruchomienia: (1) **środowisko lokalne (demonstracja / obrona pracy)** — `docker compose up -d` uruchamia PostgreSQL, MinIO i Mailpit, natomiast backend (`./gradlew bootRun`) i frontend (`npm run dev`) działają na hoście; frontend komunikuje się z API przez proxy Vite na `localhost`, a pomiar pełnej ścieżki HTTPS wykorzystuje lokalny Caddy z certyfikatem self-signed; (2) **środowisko produkcyjne** — rozproszone wdrożenie automatyzowane przez Terraform i Ansible: SPA na Vercel, backend JAR na maszynie wirtualnej Azure za Caddy (TLS 1.3, Let's Encrypt), baza Supabase i SMTP Resend. Nie istnieje jeden plik Docker Compose obejmujący całą produkcję.
 
@@ -60,14 +60,14 @@
 * **Stos technologiczny:**
   * **Frontend:** React / PWA (nowoczesny UI, komponenty funkcyjne, stylizacja Tailwind CSS, responsywność RWD, instalowalność PWA).
   * **Brama wejściowa serwera (Reverse Proxy):** Caddy (`infra/caddy/Caddyfile`) — terminacja TLS 1.3 z Let's Encrypt, nagłówki HSTS/CSP i proxy `/api/*` do backendu na VM Azure; frontend PWA jest hostowany na Vercel. Lokalnie `/api/*` proxy'uje dev serwer Vite.
-  * **Backend:** Java 21 (LTS) + Spring Boot (Spring Web, Spring Security, Spring Data JPA, Hibernate, Maven).
+  * **Backend:** Java 21 (LTS) + Spring Boot (Spring Web, Spring Security, Spring Data JPA, Hibernate, Gradle (Kotlin DSL)).
   * **Baza danych:** PostgreSQL 16 (relacyjny model danych, integralność referencyjna, transakcje ACID, ograniczenia `EXCLUDE USING gist`).
-  * **Magazyn obiektowy:** MinIO S3 (kompatybilny z AWS S3 API, prywatne buckety zdjęć kart i usterek).
+  * **Magazyn obiektowy:** S3-compatible (obraz `pgsty/silo`, API MinIO S3 w aplikacji), prywatne buckety zdjęć kart i usterek.
   * **Serwer pocztowy:** Mailpit (lokalny serwer SMTP do powiadomień e-mail i testowania bez ryzyka spamu).
   * **Konteneryzacja i orkiestracja:** Docker & Docker Compose (sieć mostkowa `pkampus-net`, wolumeny `pg_data` i `minio_data` w środowisku lokalnym oraz `caddy_data`/`caddy_config` w produkcji — por. `docker-compose.yml`, `docker-compose.prod.yml`).
 * **Ograniczenia zasobowe i budżetowe:**
   * Projekt realizowany jednoosobowo w ramach pracy inżynierskiej w horyzoncie czasowym jednego semestru akademickiego.
-  * Budżet finansowy: 0 PLN (wykorzystanie wyłącznie technologii Open Source, narzędzi darmowych, darmowych certyfikatów Let's Encrypt oraz lokalnego/uczelnianego środowiska wdrożeniowego).
+  * Budżet finansowy: 0 PLN własnych środków (technologie Open Source, darmowe certyfikaty Let's Encrypt; produkcja na kredycie studentskim Azure i domenie z GitHub Student Pack).
 * **Kluczowe założenia wstępne:**
   * Użytkownicy dysponują urządzeniem z aktualną przeglądarką internetową (smartfon/PC).
   * Pokój w akademiku oraz dane studenta są wstępnie weryfikowane przez administrację domu studenckiego.
@@ -80,7 +80,7 @@
 * **Kryteria odbioru (Definition of Done pracy inżynierskiej):**
   * Bezbłędne uruchomienie lokalnej infrastruktury jednym poleceniem `docker compose up -d`, aplikacji na hoście oraz sprawne wdrożenie produkcyjne przez IaC na usługi rozproszone (zgodnie z doprecyzowanym NFR-DEP-01).
   * Zestaw testów jednostkowych i integracyjnych backendu (JUnit 5, Mockito, Testcontainers lub baza testowa H2/PostgreSQL) weryfikujących poprawność reguł biznesowych (np. walidacja limitów rezerwacji, autoryzacja ról).
-  * Przygotowanie bazy danych z przykładowymi danymi początkowymi (seed data dla 2 akademików, pokoi, użytkowników testowych i salek).
+  * Przygotowanie bazy danych z przykładowymi danymi początkowymi (seed data dla 4 akademików (DS-1…DS-4), pokoi, użytkowników testowych i salek).
   * Kompletna dokumentacja techniczna, architektoniczna i użytkowa zawarta w pisemnej części pracy inżynierskiej oraz bezproblemowa demonstracja scenariusza działania przed komisją egzaminacyjną.
 
 ## 9. Wstępna analiza ryzyk
@@ -107,8 +107,8 @@
 * **Mieszkaniec:** Student Politechniki zameldowany w określonym domu studenckim i pokoju, posiadający aktywne konto w systemie.
 * **Portiernia / Recepcja:** Punkt obsługi stacjonarnej w akademiku, odpowiedzialny za weryfikację tożsamości, wydawanie fizycznych kluczy oraz przekazywanie usterek konserwatorowi.
 * **Wirtualna Karta Mieszkańca:** Cyfrowy dokument tożsamości w aplikacji z weryfikacją wizualną, zastępujący papierową, laminowaną kartę mieszkańca.
-* **Slot rezerwacyjny:** Dyskretny przedział czasu (np. 1.5 lub 2 godziny), na który można zarezerwować konkretne urządzenie (pralkę) lub salkę.
-* **Salka tematyczna:** Pomieszczenie wspólne w akademiku objęte Regulaminem korzystania z salek tematycznych PK (np. salka cichej nauki „Kujon”, salka TV, bilard, tenis stołowy, Funzone, Chillout). Obiekty sportowe (siłownie) podlegają osobnym regulaminom i są wyłączone z systemu.
+* **Slot rezerwacyjny:** Dyskretny przedział czasu (np. 3 godziny (180 min w danych seedowanych)), na który można zarezerwować konkretne urządzenie (pralkę) lub salkę.
+* **Salka tematyczna:** Pomieszczenie wspólne w akademiku objęte Regulaminem korzystania z salek tematycznych PK (np. „Pokoik Cichej Nauki (Kujon)”, „Salka Bilardowa & Chillout”, „Sala nauki DS-2” z seedu V13). Obiekty sportowe (siłownie) podlegają osobnym regulaminom i są wyłączone z systemu.
 * **Cyfrowy Zeszyt Awarii:** Moduł ewidencji zgłoszeń usterek zastępujący fizyczny zeszyt papierowy na portierni.
 * **Pomoc Sąsiedzka:** Kategoria na tablicy ogłoszeń dedykowana szybkiej wymianie dóbr i wzajemnej pomocy pomiędzy mieszkańcami (np. pożyczenie drobnych przedmiotów, sprzętu).
 * **ADS (Administracja Domu Studenckiego):** Jednostka organizacyjna zarządzająca danym domem studenckim pod kierownictwem Kierownika DS; w systemie PKampus tożsama z rolą administratora danego obiektu (`DORM_ADMIN`).

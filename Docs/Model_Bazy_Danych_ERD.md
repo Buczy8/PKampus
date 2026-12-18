@@ -18,14 +18,14 @@
 6. **Polityka Usuwania Danych (Soft Delete):**
    * Posty i komentarze na tablicy sąsiedzkiej podlegają mechanizmowi miękkiego usuwania (`is_deleted BOOLEAN`, `deleted_at TIMESTAMPTZ`), co zapewnia ślad audytowy moderacji dla Administratora DS.
 7. **Zasady Retencji Danych i Ochrona Prywatności (RODO / Data Retention):**
-   * **Konta wymeldowanych (`CHECKED_OUT`):** Przechowywane do końca roku akademickiego + 30 dni na rozliczenie kaucji, po czym dane osobowe podlegają anonimizacji (zastąpienie imienia/nazwiska ciągiem zanonimizowanym, wyczyszczenie telefonu i e-maila).
+   * **Konta wymeldowanych (`CHECKED_OUT`):** Anonimizacja po 365 dniach od zmiany statusu na `CHECKED_OUT` (`app.scheduling.retention.checked-out-anonymize-days`); awatar jest usuwany natychmiast przy wymeldowaniu.
    * **Zdjęcia profilowe mieszkańców (`pkampus-avatars`):** Pliki awatarów usuwane z prywatnego bucketu MinIO natychmiast po formalnym wymeldowaniu studenta lub w ramach procedury rocznej anonimizacji konta (`CHECKED_OUT`), zgodnie z zasadą minimalizacji danych (art. 5 ust. 1 lit. c RODO).
    * **Zrealizowane i anulowane rezerwacje:** Retencja przez 90 dni dla celów ewentualnych postępowań dyscyplinarnych, po czym następuje czyszczenie rekordów lub agregacja statystyczna.
    * **Zdjęcia usterek w MinIO (`issue_photos`):** Pliki binarne zdjęć usuwane z bucketu MinIO po 30 dniach od przejścia usterki w stan `RESOLVED` lub `REJECTED`. Rekord tekstowy usterki w PostgreSQL zachowywany przez 12 miesięcy dla celów analizy technicznej.
    * **Ochrona prywatności na tablicy (Pokoje):** Przy zasięgu kampusowym (`scope = 'CAMPUS'`) DTO widoku ukrywa numer pokoju (autor prezentowany jako `Jan Kowalski (DS-1)`), natomiast pełny numer pokoju ujawniany jest wyłącznie dla sąsiadów z tego samego budynku (`scope = 'DORMITORY'`).
    * **Wpisy na tablicy i komentarze:** Wpisy `RESOLVED` usuwane po 30 dniach; wpisy miękko usunięte (`is_deleted = TRUE` / `REMOVED_MODERATOR`) usuwane trwale przez scheduler po 14 dniach.
    * **Tokeny bezpieczeństwa (`password_reset_tokens`):** TTL 15 minut; natychmiast unieważniane po użyciu (`used_at IS NOT NULL`) i usuwane z bazy przez scheduler po 24 godzinach.
-   * **Kopie zapasowe bazy danych i storage (Backup Retention):** Pliki kopii zapasowych szyfrowane symetrycznie AES-256 (GPG) i rotowane zgodnie z polityką: kopie dzienne przez 14 dni, tygodniowe przez 8 tygodni, miesięczne przez 12 miesięcy, po czym bezpowrotnie niszczone.
+   * **Kopie zapasowe bazy danych i storage (Backup Retention):** Polityka GFS (14/8/12 miesięcy, AES-256/GPG) jest planowana poza repozytorium — kod MVP nie zawiera skryptu kopii zapasowej.
 8. **Dynamiczny kod/kolor dnia karty (`FR-CARD-02`) bez tabeli:** Kod i kolor dnia derywowane są bezstanowo w backendzie jako `HMAC_SHA256(JWT_SECRET, current_date)` mapowany na paletę 7 kolorów + 6-znakowy kod, ważne od północy do północy czasu lokalnego akademika. Brak osobnej tabeli — portiernia i aplikacja wyliczają tę samą wartość z tego samego sekretu i daty; endpoint `/api/v1/profile/card` zwraca bieżącą wartość wraz z czasem serwera.
 
 ---
@@ -76,7 +76,7 @@ flowchart LR
 
     LAUNDRY_BOOKINGS["<b>laundry_bookings</b><br/>----------------------------------<br/>PK id: UUID<br/>FK machine_id: UUID<br/>FK user_id: UUID<br/>start_time: TIMESTAMPTZ<br/>end_time: TIMESTAMPTZ<br/>status: VARCHAR(30)<br/>key_issued_at: TIMESTAMPTZ<br/>key_returned_at: TIMESTAMPTZ"]:::tableStyle
 
-    THEMATIC_ROOMS["<b>thematic_rooms</b><br/>----------------------------------<br/>PK id: UUID<br/>FK dormitory_id: UUID<br/>name: VARCHAR(100)<br/>room_type: VARCHAR(30)<br/>max_capacity: INT<br/>opening_time: TIME<br/>closing_time: TIME<br/>spans_midnight: BOOLEAN<br/>max_duration_hours: INT"]:::tableStyle
+    THEMATIC_ROOMS["<b>thematic_rooms</b><br/>----------------------------------<br/>PK id: UUID<br/>FK dormitory_id: UUID<br/>name: VARCHAR(100)<br/>max_capacity: INT<br/>opening_time: TIME<br/>closing_time: TIME<br/>spans_midnight: BOOLEAN<br/>max_duration_hours: INT"]:::tableStyle
 
     ROOM_BOOKINGS["<b>room_bookings</b><br/>----------------------------------<br/>PK id: UUID<br/>FK room_id: UUID<br/>FK user_id: UUID<br/>start_time: TIMESTAMPTZ<br/>end_time: TIMESTAMPTZ<br/>participants_count: INT<br/>status: VARCHAR(30)<br/>terms_accepted: BOOLEAN<br/>key_issued_at: TIMESTAMPTZ<br/>key_returned_at: TIMESTAMPTZ"]:::tableStyle
 
@@ -186,7 +186,7 @@ Przechowuje obiekty akademików wchodzących w skład Osiedla Studenckiego Polit
 | `floors_count` | `INT` | `NOT NULL, CHECK (floors_count > 0)` | Liczba kondygnacji mieszkalnych |
 | `laundry_opening_time` | `TIME` | `NOT NULL, DEFAULT '07:00:00'` | Godzina otwarcia pralni w danym DS |
 | `laundry_closing_time` | `TIME` | `NOT NULL, DEFAULT '23:00:00'` | Godzina zamknięcia pralni w danym DS |
-| `laundry_slot_duration_minutes` | `INT` | `NOT NULL, DEFAULT 90, CHECK (laundry_slot_duration_minutes > 0)` | Długość slotu prania w min (np. 90, 120) |
+| `laundry_slot_duration_minutes` | `INT` | `NOT NULL, DEFAULT 90, CHECK (laundry_slot_duration_minutes > 0)` | Długość slotu prania w min; 90 tylko w DDL V1, seed V5/V13 i domyślna wartość w `SuperAdminService`: 180 |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL, DEFAULT CURRENT_TIMESTAMP` | Data dodania obiektu do systemu |
 
 ---
@@ -289,17 +289,17 @@ Pomieszczenia wspólne zgodnie z Zarządzeniem Rektora PK ws. salek tematycznych
 | `id` | `UUID` | `PK, DEFAULT gen_random_uuid()` | Identyfikator salki |
 | `dormitory_id` | `UUID` | `FK -> dormitories(id), NOT NULL` | Akademik |
 | `name` | `VARCHAR(100)` | `NOT NULL` | Nazwa salki (np. "Cicha nauka Kujon", "Chillout") |
-| `room_type` | `VARCHAR(30)` | `NOT NULL, CHECK (room_type IN ('STANDARD', 'QUIET_STUDY_KUJON', 'CHILLOUT'))` | Typ regulaminowy |
-| `max_capacity` | `INT` | `NOT NULL, CHECK (max_capacity > 0)` | Limit osób (Kujon: 16, Chillout: 30) |
-| `opening_time` | `TIME` | `NOT NULL, DEFAULT '06:00:00'` | Godzina otwarcia (standard/Kujon: 06:00, Chillout: 14:00) |
-| `closing_time` | `TIME` | `NOT NULL, DEFAULT '23:30:00'` | Godzina zamknięcia (standard/Kujon: 23:30, Chillout: 02:00) |
-| `spans_midnight` | `BOOLEAN` | `NOT NULL, DEFAULT FALSE` | Flaga przejścia przez północ (dla Chillout: TRUE) |
-| `max_duration_hours`| `INT` | `NOT NULL, DEFAULT 4` | Max czas jednorazowej rezerwacji (standard/Kujon: 4h, Chillout: 12h) |
+| ~~`room_type`~~ | — | kolumna usunięta w migracji V6 | Typ salki nie jest przechowywany; parametry są per salka |
+| `max_capacity` | `INT` | `NOT NULL, CHECK (max_capacity > 0)` | Limit osób konfigurowany przez ADS; w seedach V13: Kujon 8, Chillout 12 |
+| `opening_time` | `TIME` | `NOT NULL, DEFAULT '06:00:00'` | Godzina otwarcia per salka; seed V13: Kujon 06:00, Chillout 08:00 |
+| `closing_time` | `TIME` | `NOT NULL, DEFAULT '23:30:00'` | Seed V13: Kujon 23:30, Chillout 22:00 |
+| `spans_midnight` | `BOOLEAN` | `NOT NULL, DEFAULT FALSE` | Flaga przejścia przez północ; w seedach V13: FALSE |
+| `max_duration_hours`| `INT` | `NOT NULL, DEFAULT 4` | Max czas jednorazowej rezerwacji; seed V13: 3 h |
 | `description` | `TEXT` | `NULLABLE` | Wyposażenie i regulamin salki |
 | `status` | `VARCHAR(20)` | `NOT NULL, CHECK (status IN ('AVAILABLE', 'MAINTENANCE'))` | Dostępność |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL, DEFAULT CURRENT_TIMESTAMP` | Znacznik czasu |
 
-*Specyfika salki Chillout (§5 ust. 8 Regulaminu salek):* Dla salki typu `CHILLOUT` parametry konfiguracyjne wynoszą: `opening_time = '14:00:00'`, `closing_time = '02:00:00'`, `spans_midnight = TRUE` oraz `max_duration_hours = 12`. Flaga `spans_midnight = TRUE` jednoznacznie definiuje, że `closing_time < opening_time` oznacza przejście przez północ (koniec rezerwacji w dobie kolejnej), a dozwolony czas trwania rezerwacji wynosi do 12 godzin.
+Parametry są konfigurowane dla każdego rekordu (bez kolumny `room_type` od V6). W seedzie V13 „Salka Bilardowa & Chillout” ma 08:00–22:00, `spans_midnight=false`, 12 osób i 3 h; „Pokoik Cichej Nauki (Kujon)” 06:00–23:30, 8 osób i 3 h.
 
 ---
 
@@ -454,7 +454,7 @@ Tymczasowe tokeny kryptograficzne do bezpiecznej procedury odzyskiwania hasła p
 
 ## 4. Skrypt DDL SQL (PostgreSQL 16)
 
-Poniższy skrypt DDL stanowi wersjonowaną migrację początkową Flyway (`V1__init_schema.sql` w katalogu `backend/src/main/resources/db/migration/`, kopiowaną do obrazu jako `01_init.sql` dla czystej inicjalizacji kontenera przez `/docker-entrypoint-initdb.d/`). Zgodnie z dobrymi praktykami schemat nie jest modyfikowany przez Hibernate (`spring.jpa.hibernate.ddl-auto=validate`), a ewolucja modelu odbywa się wyłącznie przez kolejne migracje Flyway (`V2__seed_dormitories_and_rooms.sql`, `V3__...` — por. `Diagram_Wdrozenia.md` §6.2).
+Poniższy DDL to migracja początkowa `V1__init_schema.sql` (kopiowana jako `01_init.sql`). Aktualny schemat to V1…V13 w `backend/src/main/resources/db/migration/` — m.in. `V2__seed_test_data.sql`, `V3__create_refresh_tokens.sql` (tabela `refresh_tokens`: `token_hash`, `expires_at`, `revoked`, `replaced_by_token_id`), V6 (usunięcie `room_type`), V7 (`MUST_CHANGE_PASSWORD`) i V13 (dane demo). Hibernate działa w trybie `validate`.
 
 ```sql
 -- Włączenie rozszerzenia do generowania UUID oraz indeksowania przedziałów czasowych GiST
@@ -495,7 +495,7 @@ CREATE TABLE users (
     phone_number VARCHAR(20) NOT NULL,
     avatar_url VARCHAR(500),
     role VARCHAR(30) NOT NULL CHECK (role IN ('RESIDENT', 'RECEPTIONIST', 'DORM_ADMIN', 'SUPER_ADMIN')),
-    status VARCHAR(30) NOT NULL CHECK (status IN ('PENDING_EMAIL', 'PENDING_APPROVAL', 'MUST_CHANGE_PASSWORD', 'ACTIVE', 'BLOCKED', 'CHECKED_OUT')),
+    status VARCHAR(30) NOT NULL CHECK (status IN ('PENDING_EMAIL', 'PENDING_APPROVAL', 'ACTIVE', 'BLOCKED', 'CHECKED_OUT')), -- MUST_CHANGE_PASSWORD dodane w V7
     dormitory_id UUID REFERENCES dormitories(id) ON DELETE SET NULL,
     declared_room_number VARCHAR(10),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -558,7 +558,7 @@ CREATE TABLE thematic_rooms (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     dormitory_id UUID NOT NULL REFERENCES dormitories(id) ON DELETE CASCADE,
     name VARCHAR(100) NOT NULL,
-    room_type VARCHAR(30) NOT NULL CHECK (room_type IN ('STANDARD', 'QUIET_STUDY_KUJON', 'CHILLOUT')),
+    -- room_type: kolumna usunięta w migracji V6
     max_capacity INT NOT NULL CHECK (max_capacity > 0),
     opening_time TIME NOT NULL DEFAULT '06:00:00',
     closing_time TIME NOT NULL DEFAULT '23:30:00',

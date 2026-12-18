@@ -58,11 +58,11 @@ flowchart LR
     subgraph Host ["Węzeł Wdrożeniowy (Docker Host / VPS PK)"]
         direction TB
 
-        PROXY["Brama Nginx (Reverse Proxy & Serwer Statyczny)<br/>[Kontener Docker: pkampus-proxy / Nginx Alpine]<br/>Terminacja TLS 1.3, serwowanie plików PWA, proxy /api/*"]:::containerStyle
+        PROXY["Brama API<br/>[produkcja: Caddy na VM Azure; lokalnie: Vite :5173]<br/>Terminacja TLS 1.3 w produkcji, proxy /api/* do backendu"]:::containerStyle
 
-        API["Backend REST API<br/>[Kontener Docker: pkampus-backend / Spring Boot]<br/>Logika biznesowa, autoryzacja RBAC, transakcje JPA, Scheduler"]:::containerStyle
+        API["Backend REST API<br/>[Spring Boot: lokalnie bootRun, produkcja JAR na VM Azure]<br/>Logika biznesowa, autoryzacja RBAC, transakcje JPA, Scheduler"]:::containerStyle
 
-        DB[("Baza Danych PostgreSQL<br/>[Kontener Docker: pkampus-db / PostgreSQL]<br/>Trwałe przechowywanie encji, unikalne indeksy, GiST anti-overlap")]:::dbStyle
+        DB[("Baza Danych PostgreSQL<br/>[PostgreSQL: lokalnie Docker, produkcja Supabase]<br/>Trwałe przechowywanie encji, unikalne indeksy, GiST anti-overlap")]:::dbStyle
 
         MINIO[("Pamięć Obiektowa MinIO<br/>[Kontener Docker: pkampus-minio / MinIO S3]<br/>Buckety: pkampus-issues, pkampus-avatars")]:::dbStyle
 
@@ -70,9 +70,9 @@ flowchart LR
     end
 
     USER -->|"Interakcja z interfejsem użytkownika"| SPA
-    SPA -->|"Pobieranie powłoki PWA (HTML/JS/CSS)<br/>HTTPS / Port 443"| PROXY
-    SPA -->|"Wywołania REST API (/api/*)<br/>HTTPS / Port 443 [JSON, Bearer JWT]"| PROXY
-    PROXY -->|"Reverse Proxy /api/*<br/>HTTP / Port 8080 - sieć pkampus-net"| API
+    SPA -->|"Pobieranie powłoki PWA<br/>Vercel (prod) / Vite :5173 (dev)"| PROXY
+    SPA -->|"Wywołania REST API (/api/*)<br/>HTTPS :443 -> Caddy (prod) lub HTTP -> Vite (dev) [JSON, Bearer JWT]"| PROXY
+    PROXY -->|"Proxy /api/*<br/>HTTP :8080 (Caddy->JAR lub Vite->bootRun)"| API
 
     API -->|"JDBC / Port 5432 - sieć pkampus-net"| DB
     API -->|"S3 API / Port 9000 - sieć pkampus-net"| MINIO

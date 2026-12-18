@@ -32,12 +32,12 @@ flowchart TD
 
     subgraph SERVER_NODE["Węzeł: Serwer Uczelniany / VPS PK lub Stacja Demonstracyjna (System operacyjny Linux / macOS / Windows)"]
         subgraph DOCKER_COMPOSE["Środowisko konteneryzacji: Docker Engine & Docker Compose"]
-            subgraph BRIDGE_NET["Wirtualna Sieć Mostkowa: pkampus-net (Izolacja 172.28.0.0/16)"]
-                NGINX["Kontener: pkampus-proxy<br/>(Nginx Reverse Proxy)<br/>Serwowanie PWA & Brama API<br/>Porty zewn: 80 (HTTP), 443 (HTTPS)"]:::containerStyle
+            subgraph BRIDGE_NET["Wirtualna Sieć Mostkowa: pkampus-net (Izolacja bez jawnej podsieci (`driver: bridge`))"]
+                NGINX["Kontener: pkampus-proxy<br/>(Nginx Reverse Proxy)<br/>Serwowanie PWA & Brama API<br/>Porty 80/443 (w produkcji publikuje Caddy)"]:::containerStyle
                 BACKEND["Kontener: pkampus-backend<br/>(Java / Spring Boot REST API)<br/>Warstwa logiki biznesowej<br/>Port wewn: 8080 (nieeksponowany)"]:::containerStyle
-                DATABASE["Kontener: pkampus-db<br/>(PostgreSQL)<br/>Relacyjna baza danych<br/>Port wewn: 5432 (nieeksponowany)"]:::containerStyle
-                STORAGE["Kontener: pkampus-minio<br/>(MinIO S3 Object Storage)<br/>Magazyn zdjęć usterek i awatarów<br/>(pkampus-issues / pkampus-avatars)<br/>Port wewn: 9000 (S3 API)"]:::containerStyle
-                MAILPIT["Kontener: pkampus-mailpit<br/>(Mailpit SMTP)<br/>Lokalny serwer pocztowy<br/>Port wewn: 1025 (SMTP)"]:::containerStyle
+                DATABASE["Kontener: pkampus-db<br/>(PostgreSQL)<br/>Relacyjna baza danych<br/>Port 5432 (lokalnie tylko 127.0.0.1)"]:::containerStyle
+                STORAGE["Kontener: pkampus-minio<br/>(MinIO S3 Object Storage)<br/>Magazyn zdjęć usterek i awatarów<br/>(pkampus-issues / pkampus-avatars)<br/>Porty 9000/9001 (lokalnie tylko 127.0.0.1)"]:::containerStyle
+                MAILPIT["Kontener: pkampus-mailpit<br/>(Mailpit SMTP)<br/>Lokalny serwer pocztowy<br/>Port 1025 (lokalnie tylko 127.0.0.1)"]:::containerStyle
             end
 
             subgraph VOLUMES["Trwałe Wolumeny Danych (Docker Named Volumes)"]
@@ -70,7 +70,7 @@ Zgodnie z wymogami inżynierii oprogramowania każdy węzeł i artefakt środowi
 | Identyfikator Węzła | Typ Węzła | Środowisko bazowe (OS / Runtime) | Adresacja / Rola |
 | :--- | :--- | :--- | :--- |
 | **Urządzenie Użytkownika (Smartfon / Komputer)** | Fizyczny (Smartfon Android/iOS, laptop, stacja robocza) | Dowolny system operacyjny (Android, iOS, Windows, Linux, macOS) | Klient HTTP uruchamiający przeglądarkę WWW lub zainstalowaną aplikację **PWA (Progressive Web Application)** z obsługą manifestu instalacyjnego, Service Workera i aparatu fotograficznego (zgłaszanie usterek). |
-| **Serwer Uczelniany / VPS PK (lub Stacja Demonstracyjna)** | Maszyna wirtualna / serwer dedykowany / stacja robocza (laptop) | Linux Server (Ubuntu/Debian) lub środowisko lokalne (Linux/macOS/Windows z Docker Desktop) | Główny węzeł aplikacyjny hostujący silnik Docker Engine oraz orkiestrator Docker Compose. Obsługuje dwa profile: **profil demonstracyjny** (lokalny, w 100% autonomiczny, certyfikaty lokalne/localhost, brak zależności od sieci PK — gwarancja niezawodności obrony) oraz **profil produkcyjny** (VPS PK, subdomena uczelniana, TLS 1.3 Let's Encrypt z automatycznym odnawianiem przez kontener certbot). |
+| **Serwer Uczelniany / VPS PK (lub Stacja Demonstracyjna)** | Maszyna wirtualna / serwer dedykowany / stacja robocza (laptop) | Linux Server (Ubuntu/Debian) lub środowisko lokalne (Linux/macOS/Windows z Docker Desktop) | Główny węzeł aplikacyjny hostujący silnik Docker Engine oraz orkiestrator Docker Compose. Obsługuje dwa profile: **profil demonstracyjny** (lokalny, w 100% autonomiczny, certyfikaty lokalne/localhost, brak zależności od sieci PK — gwarancja niezawodności obrony) oraz **produkcja** (VM Azure `Standard_B2ts_v2`, domena `api.pkampus.me`, TLS 1.3 Let's Encrypt odnawiany automatycznie przez Caddy). |
 
 ---
 
@@ -80,9 +80,9 @@ Zgodnie z wymogami inżynierii oprogramowania każdy węzeł i artefakt środowi
 | :--- | :--- | :--- | :--- | :--- |
 | **`pkampus-proxy`** | `nginx:alpine` (multi-stage build z `node:20-alpine`) | Skompilowany pakiet **React PWA** (`manifest.webmanifest`, `sw.js`, HTML/JS/CSS, ikony) budowany w kontenerze + plik `nginx.conf` | **Zewn:** 80 (HTTP), 443 (HTTPS)<br/>**Wewn:** brak | Brama wejściowa serwera (Reverse Proxy). Wymusza HTTPS, serwuje statyczne zasoby PWA (App Shell, cache), terminacja SSL oraz przekazuje zapytania `/api/*` (prefiks obejmujący `/api/v1/*`) do kontenera backendu. |
 | **`pkampus-backend`** | `eclipse-temurin:21-jre-alpine` | `pkampus-backend.jar` (Spring Boot Executable JAR na Java 21) | **Zewn:** brak (izolacja)<br/>**Wewn:** 8080 | Główna warstwa logiki biznesowej, uwierzytelniania JWT, transakcji rezerwacji pralni/salek, walidacji czarnej listy oraz obsługi zgłoszeń usterek. |
-| **`pkampus-db`** | `postgres:16-alpine` | Instancja silnika PostgreSQL 16 + DDL schematu | **Zewn:** brak (izolacja)<br/>**Wewn:** 5432 | Relacyjny magazyn danych. Przechowuje 15 tabel domenowych, realizuje blokady transakcyjne, egzekwuje ograniczenia `EXCLUDE USING gist` (anti-overlap) i integralność referencyjną. |
-| **`pkampus-minio`** | `quay.io/minio/minio:latest` | Silnik MinIO Object Storage | **Zewn:** brak<br/>**Wewn:** 9000 (S3 API), 9001 (Console) | Magazyn obiektowy S3. Buckety: `pkampus-issues` (zdjęcia usterek) oraz `pkampus-avatars` (zdjęcia karty mieszkańca); dostęp tylko przez backend (bez publicznego anonymous download). |
-| **`pkampus-mailpit`** | `axllent/mailpit` | Serwer Mailpit (uruchamiany wyłącznie z profilami `demo`, `dev`) | **Zewn:** 8025 (Web UI - dev only)<br/>**Wewn:** 1025 (SMTP) | Serwer pocztowy w kontenerze na potrzeby środowiska deweloperskiego/pokazowego. W profilu `production` kontener nie startuje, a backend łączy się bezpośrednio z uczelnianym serwerem SMTP PK. |
+| **`pkampus-db`** | `postgres:16-alpine` | Instancja silnika PostgreSQL 16 + DDL schematu | **Zewn:** brak<br/>**Wewn:** 5432 (lokalnie 127.0.0.1) | Relacyjny magazyn danych. Przechowuje 15 tabel domenowych, realizuje blokady transakcyjne, egzekwuje ograniczenia `EXCLUDE USING gist` (anti-overlap) i integralność referencyjną. |
+| **`pkampus-minio`** | `pgsty/silo:latest` | Silnik MinIO Object Storage | **Zewn:** brak<br/>**Wewn:** 9000/9001 (lokalnie 127.0.0.1) | Magazyn obiektowy S3. Buckety: `pkampus-issues` (zdjęcia usterek) oraz `pkampus-avatars` (zdjęcia karty mieszkańca); dostęp tylko przez backend (bez publicznego anonymous download). |
+| **`pkampus-mailpit`** | `axllent/mailpit` | Serwer Mailpit (lokalnie domyślnie; w compose nie ma profili) | **Zewn:** 8025 (Web UI, lokalnie)<br/>**Wewn:** 1025 (SMTP) | Serwer pocztowy w kontenerze na potrzeby środowiska deweloperskiego/pokazowego. W produkcji Mailpitu nie ma; e-mail wysyła Resend SMTP. |
 | **`pkampus-certbot`** | `certbot/certbot:latest` | Klient ACME Certbot (uruchamiany z profilem `production`) | **Zewn:** brak<br/>**Wewn:** brak | Usługa dla profilu produkcyjnego (VPS PK). Skrypt startowy weryfikuje obecność certyfikatu, wykonuje inicjalne żądanie certyfikatu (`certbot certonly`), a następnie cyklicznie odnawia certyfikat Let's Encrypt (`certbot renew` co 12h). |
 
 ---
@@ -91,8 +91,8 @@ Zgodnie z wymogami inżynierii oprogramowania każdy węzeł i artefakt środowi
 
 ### 4.1. Segmentacja Sieci i Zasada Minimalnych Uprawnień (Least Privilege)
 Architektura wdrożeniowa realizuje koncepcję **głębokiej obrony (ang. *Defense in Depth*)**:
-1. **Pojedynczy publiczny punkt wejścia**: Jedynym kontenerem posiadającym zmapowane porty publiczne na interfejsie sieciowym serwera (`0.0.0.0`) jest `pkampus-proxy` (porty 80 i 443).
-2. **Izolacja baz danych i storage'u**: Kontenery `pkampus-db`, `pkampus-backend`, `pkampus-minio` oraz `pkampus-mailpit` operują wyłącznie wewnątrz wirtualnej sieci mostkowej Docker (`pkampus-net`, podsieć `172.28.0.0/16`). Żaden podmiot z publicznego internetu nie ma możliwości bezpośredniego nawiązania połączenia z portem bazy danych (5432) ani S3 API (9000).
+1. **Pojedynczy publiczny punkt wejścia**: w produkcji porty 80/443 publikuje tylko `pkampus-caddy`; lokalnie porty 5432/9000/9001/1025/8025 są zmapowane wyłącznie na `127.0.0.1`.
+2. **Izolacja baz danych i storage'u**: Kontenery `pkampus-db`, `pkampus-backend`, `pkampus-minio` oraz `pkampus-mailpit` operują wyłącznie wewnątrz wirtualnej sieci mostkowej Docker (`pkampus-net`, podsieć `bez jawnej podsieci (`driver: bridge`)`). Żaden podmiot z publicznego internetu nie ma możliwości bezpośredniego nawiązania połączenia z portem bazy danych (5432) ani S3 API (9000).
 3. **Translacja nazw DNS w sieci Docker**: Kontenery komunikują się ze sobą za pośrednictwem wbudowanego resolvera DNS Dockera, posługując się unikalnymi nazwami usług (np. `jdbc:postgresql://pkampus-db:5432/pkampus_db`).
 
 ### 4.2. Protokoły Komunikacyjne i Szyfrowanie
@@ -115,24 +115,24 @@ Architektura wdrożeniowa realizuje koncepcję **głębokiej obrony (ang. *Defen
                     └── SMTP / TCP (Port 1025) ──────────► [pkampus-mailpit (Mailpit)]
 ```
 
-### 4.3. Polityka Bezpieczeństwa HTTP na poziomie Nginx
-Kontener Reverse Proxy wyposażony jest w zestaw nagłówków zabezpieczających:
+### 4.3. Polityka Bezpieczeństwa HTTP na poziomie Caddy (produkcja)
+`infra/caddy/Caddyfile` ustawia następujące nagłówki:
 - `Strict-Transport-Security: max-age=31536000; includeSubDomains` (wymuszenie HTTPS / HSTS),
 - `X-Frame-Options: SAMEORIGIN` (ochrona przed atakami Clickjacking),
 - `X-Content-Type-Options: nosniff` (blokada MIME-sniffing),
-- `Content-Security-Policy: default-src 'self'; img-src 'self' data:; connect-src 'self' /api;` (ochrona przed wstrzykiwaniem skryptów XSS).
+- `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; base-uri 'none'`; Caddy proxy'uje wyłącznie `/api/*` i `/actuator/health*`, więc polityka nie musi ładować zasobów SPA (chroni XSS).
 
 ---
 
 ## 5. Architektura Pamięci Masowej i Wolumeny Trwałe (Storage & Volumes)
 
-Zgodnie z zasadą bezstanowości kontenerów aplikacyjnych (ang. *Stateless Containers*), wszystkie dane wymagające trwałego przechowywania (ang. *Persistence*) są odseparowane od cyklu życia kontenerów i mapowane do dedykowanych wolumenów Docker (ang. *Named Volumes*):
+Lokalnie dane utrzymują wolumeny `pg_data` i `minio_data`; w produkcji dodatkowo `caddy_data` i `caddy_config` (certyfikaty LET w wolumenie Caddy), natomiast baza to zewnętrzny Supabase — nie jest wolumenem Docker:
 
 | Nazwa Wolumenu | Ścieżka docelowa w kontenerze | Typ danych | Polityka kopii zapasowych (Backup Policy) |
 | :--- | :--- | :--- | :--- |
-| **`pg_data`** | `/var/lib/postgresql/data` | Fizyczne pliki relacyjnej bazy danych PostgreSQL (tabele, indeksy, WAL). | Codzienny automatyczny zrzut logiczny `pg_dump`, kompresowany i symetrycznie szyfrowany algorytmem **AES-256 (GPG)** kluczem z menedżera sekretów, a następnie transferowany szyfrowanym kanałem (SFTP/rsync) na zewnętrzny serwer kopii zapasowych PK (reguła 3-2-1). Dostęp do klucza deszyfrującego posiada wyłącznie wyznaczony administrator infrastruktury. |
-| **`minio_data`** | `/data` | Binarny magazyn obiektowy MinIO (zdjęcia usterek w buckecie `pkampus-issues` oraz zdjęcia profilowe legitymacji mieszkańca w buckecie `pkampus-avatars`). | Szyfrowana kopia lustrzana bucketów z użyciem narzędzia `mc mirror` na zewnętrzny bezpieczny zasób backupowy PK. Retencja plików zdjęciowych: usunięcie z magazynu po 30 dniach od rozwiązania usterki (`RESOLVED`). |
-| **`letsencrypt_certs`**| `/etc/letsencrypt` | Certyfikaty SSL/TLS i klucze prywatne. | W profilu produkcyjnym (VPS PK): certyfikaty Let's Encrypt generowane przy pierwszym uruchomieniu (`certbot certonly`) i cyklicznie odnawiane (`certbot renew` co 12h) przez kontener `pkampus-certbot`. W profilu demonstracyjnym: certyfikaty lokalne (mkcert) lub bezpieczny kontekst localhost. |
+| **`pg_data`** | `/var/lib/postgresql/data` | Fizyczne pliki relacyjnej bazy danych PostgreSQL (tabele, indeksy, WAL). | W repozytorium nie ma skryptu kopii zapasowej — procedura `pg_dump` + GPG + SFTP jest planowana poza repozytorium (por. `Wymagania_projektowe.md`, retencja archiwów). |
+| **`minio_data`** | `/data` | Binarny magazyn obiektowy MinIO (zdjęcia usterek w buckecie `pkampus-issues` oraz zdjęcia profilowe legitymacji mieszkańca w buckecie `pkampus-avatars`). | Retencja zdjęć (30 dni od `RESOLVED`/`REJECTED`) jest realizowana przez `DataRetentionService` w backendzie; kopia lustrzana `mc mirror` nie jest zaimplementowana. |
+| **`caddy_data`, `caddy_config`** | `/data`, `/config` (tylko `docker-compose.prod.yml`) | Certyfikaty Let's Encrypt i konfiguracja Caddy. | Certyfikaty są automatycznie odnawiane przez Caddy; w pomiarze HTTP użyto osobnego kontenera z `tls internal`. |
 
 ---
 
@@ -148,7 +148,7 @@ networks:
     driver: bridge
     ipam:
       config:
-        - subnet: 172.28.0.0/16
+        - subnet: bez jawnej podsieci (`driver: bridge`)
 
 volumes:
   pg_data:
@@ -260,7 +260,7 @@ services:
   # Magazyn Obiektowy na Zdjęcia Usterek i Awatary (MinIO S3)
   # -------------------------------------------------------------
   pkampus-minio:
-    image: quay.io/minio/minio:latest
+    image: pgsty/silo:latest
     container_name: pkampus-minio
     restart: unless-stopped
     command: server /data --console-address ":9001"
@@ -279,7 +279,7 @@ services:
 
   # Inicjalizacja bucketów i dedykowanego użytkownika aplikacyjnego MinIO (Least Privilege)
   pkampus-minio-init:
-    image: quay.io/minio/mc:latest
+    image: pgsty/mc:latest
     container_name: pkampus-minio-init
     depends_on:
       pkampus-minio:
@@ -351,15 +351,15 @@ services:
 ### 6.1. Uszczegółowienie Procedury Wdrożenia i Rozwiązanie Ograniczeń Środowiskowych
 
 1. **Autonomiczna kompilacja frontendu (PWA) w kontenerze:**
-   * Aby wyeliminować wymóg wcześniejszego ręcznego budowania aplikacji (`npm run build`) na maszynie gospodarza, obraz `pkampus-proxy` wykorzystuje Dockerfile wieloetapowy (*Multi-Stage Build*). W etapie 1 kontener Node.js (`node:20-alpine`) pobiera zależności (`npm ci`) i generuje zminifikowany pakiet produkcyjny PWA, po czym w etapie 2 serwer `nginx:alpine` kopiuje artefakty bezpośrednio do katalogu `/usr/share/nginx/html`. Dzięki temu komenda `docker compose up -d` działa w 100% autonomicznie na czystej stacji.
+   * Aby wyeliminować wymóg wcześniejszego ręcznego budowania aplikacji (`npm run build`) na maszynie gospodarza, obraz `pkampus-proxy` wykorzystuje Dockerfile wieloetapowy (*Multi-Stage Build*). W etapie 1 kontener Node.js (`node:20-alpine`) pobiera zależności (`npm ci`) i generuje zminifikowany pakiet produkcyjny PWA, po czym w etapie 2 serwer `nginx:alpine` kopiuje artefakty bezpośrednio do katalogu `/usr/share/nginx/html`. W aktualnym repozytorium nie ma `infra/nginx/Dockerfile`: frontend i backend uruchamiane są na hoście, a `docker compose up -d` startuje tylko infrastrukturę.
 2. **Gotowość out-of-the-box i konfiguracja poczty (Mailpit vs Serwer SMTP PK):**
    * Usługa `pkampus-mailpit` uruchamia się domyślnie przy standardowym `docker compose up -d`, gwarantując natychmiastowe działanie całego środowiska demonstracyjnego i bezpieczną inspekcję e-maili na `http://127.0.0.1:8025`.
-   * Na środowisku produkcyjnym (VPS PK), operator ustawia w pliku `.env` dane oficjalnej bramy pocztowej uczelni (`MAIL_HOST=poczta.pk.edu.pl`, port 587 z szyfrowaniem STARTTLS) oraz opcjonalnie wyłącza lokalny kontener pocztowy (`docker compose --scale pkampus-mailpit=0 up -d`).
+   * Na środowisku produkcyjnym (VPS PK), operator ustawia w pliku `.env` dane oficjalnej bramy pocztowej uczelni (SMTP Resend wg `.env.prod.example`); w produkcji lokalny Mailpit nie jest uruchamiany.
 3. **Zasada minimalnych uprawnień w magazynie obiektowym (MinIO Non-Root User):**
    * Backend Spring Boot nie operuje na poświadczeniach konta `MINIO_ROOT_USER`.
    * Kontener inicjalizacyjny `pkampus-minio-init` tworzy dedykowanego użytkownika aplikacyjnego `MINIO_APP_USER` z ograniczoną polityką `readwrite` wyłącznie do bucketów `pkampus-issues` oraz `pkampus-avatars`.
 4. **Dwuetapowy mechanizm certyfikacji TLS i automatyczne przeładowanie Nginx:**
-   * W celu zapobieżenia awarii startowej serwera Nginx przed wygenerowaniem pierwszego certyfikatu Let's Encrypt, wdrożony jest skrypt bootstrap (`infra/nginx/init-ssl.sh`), który generuje tymczasowy certyfikat samopodpisany:
+   * W celu zapobieżenia awarii startowej serwera Nginx przed wygenerowaniem pierwszego certyfikatu Let's Encrypt, skrypt bootstrap (`infra/nginx/init-ssl.sh`) nie został zaimplementowany — poniższy kod jest propozycją, nigdy nie użytą:
      ```bash
      #!/bin/sh
      DOMAIN="${DOMAIN:-pkampus.pk.edu.pl}"
@@ -392,9 +392,9 @@ services:
    * Zgodnie z dobrymi praktykami inżynierskimi, schemat PostgreSQL nie jest modyfikowany bezpośrednio przez mechanizm Hibernate (`ddl-auto=validate`).
    * Zmiany struktury relacyjnej wersjonowane są za pomocą narzędzia **Flyway** w katalogu `backend/src/main/resources/db/migration/`:
      * `V1__init_schema.sql` – inicjalizacja tabel, indeksów i ograniczeń wykluczających `EXCLUDE USING gist`,
-     * `V2__seed_dormitories_and_rooms.sql` – początkowe dane obiektowe domów studenckich i salek tematycznych,
-     * kolejne wersje `V3__...` dla ewolucji modelu danych.
-2. **Procedura automatycznych kopii zapasowych (`infra/backup/backup.sh`):**
+     * `V2__seed_test_data.sql` – początkowe dane obiektowe, użytkowników i maszyn (uzupełnione przez `V13__presentation_demo_seed.sql`),
+     * kolejne migracje aż do `V13__presentation_demo_seed.sql` (m.in. `V11__board_feed_index_order.sql`, `V12__plpgsql_operational_routines.sql`).
+2. **Procedura automatycznych kopii zapasowych (propozycja, niezaimplementowana; katalog `infra/backup/` nie istnieje):**
    * Zrzut logiczny bazy wykonywany jest w formacie binarnym `pg_dump -Fc` i szyfrowany symetrycznie algorytmem **AES-256 (GPG)**:
      ```bash
      #!/bin/bash
@@ -448,5 +448,5 @@ services:
 | **NFR-USAB-01** | Mobilność i instalowalność (PWA) | Architektura Progressive Web App umożliwia instalację ikony na ekranie głównym smartfona bez sklepów z aplikacjami oraz bezpośredni dostęp do systemowego API aparatu fotograficznego. | Zgodny |
 | **NFR-A11Y-01** | Dostępność WCAG 2.1 AA (zakres MVP) | Kontrast, fokus i etykiety na krytycznych widokach; pełny audit AA poza MVP. | Zgodny (SHOULD) |
 | **NFR-REL-01** | Niezawodność i samonaprawa usług | `docker-compose.yml`: healthcheck + `restart: unless-stopped` dla `pkampus-db`, `pkampus-minio`, `pkampus-mailpit`; `pkampus-minio-init` jest jednorazowy. `docker-compose.prod.yml`: analogicznie `pkampus-backend`, `pkampus-minio`, `pkampus-caddy` (backend i Caddy z healthcheck). Kontener `pkampus-certbot` nie jest używany. | Zgodny |
-| **NFR-REL-02** | Trwałość danych (Data Persistence) | Baza danych i pliki MinIO utrwalane są w dedykowanych wolumenach Docker (`pg_data`, `minio_data`), co zabezpiecza stan aplikacji przed aktualizacjami i restartami obrazów kontenerowych. | Zgodny |
+| **NFR-REL-02** | Trwałość danych (Data Persistence) | Lokalnie bazę i pliki utrzymują wolumeny `pg_data`/`minio_data`; w produkcji bazę dostarcza Supabase, a MinIO i Caddy używają `minio_data`, `caddy_data`, `caddy_config`. | Zgodny |
 | **NFR-REL-03** | Cykliczne zadania w tle (Scheduler) | Wbudowany harmonogram Spring Boot (`ReservationScheduler`, `@Scheduled`, cron co 1 min) w kontenerze `pkampus-backend` egzekwuje regułę 15 min (`AUTO_CANCELLED_15MIN`) oraz czyści przedawnione tokeny; współdzielony cykl życia i healthcheck backendu. | Zgodny |

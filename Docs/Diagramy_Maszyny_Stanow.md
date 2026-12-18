@@ -131,7 +131,6 @@ stateDiagram-v2
 
     state KEY_ISSUED {
         [*] --> KorzystanieZSalki
-        KorzystanieZSalki --> KorzystanieZSalki: Wniosek o przedłużenie [kolejny slot wolny & łączny czas <= max_duration_hours] / zmiana end_time (FR-ROOM-06)
     }
 
     KEY_ISSUED --> COMPLETED: Fizyczny zwrot klucza na portiernię [Chillout: zwrot do 10:00 dnia nast. (BR-08)] / Portier odnotowuje odbiór (BR-09)
@@ -190,7 +189,7 @@ stateDiagram-v2
 ```
 
 ### Reguły przejść:
-* `NEW` -> `ASSIGNED_TO_MAINTENANCE`: Portier przydziela usterkę; wygenerowanie dziennej listy zadań (`FR-ISSUE-06`) automatycznie przestawia status na `ASSIGNED_TO_MAINTENANCE`.
+* `NEW` -> `ASSIGNED_TO_MAINTENANCE`: portier ustawia status ręcznie przez `PATCH /api/v1/receptionist/issues/{id}/status`; generowanie listy zadań (`FR-ISSUE-06`) nie jest zaimplementowane.
 * `IN_PROGRESS` <-> `PARTS_REQUIRED`: Przejście w stan oczekiwania na części z jednoczesnym odnotowaniem w `staff_notes` widocznym dla studenta.
 * `IN_PROGRESS` / `PARTS_REQUIRED` -> `RESOLVED`: Skuteczne usunięcie awarii przez konserwatora kończy cykl życia usterki.
 

@@ -446,11 +446,11 @@ Zgodnie ze standardem inżynierii oprogramowania (warsztat wykładowy: uczestnic
 * **Scenariusz główny:**
   1. Użytkownik wprowadza adres e-mail i hasło.
   2. System weryfikuje istnienie konta, sprawdza zgodność hasła funkcją **BCrypt** (`NFR-SEC-02`) oraz weryfikuje, czy status konta to `ACTIVE`.
-  3. System generuje bezstanowy token JWT (czas życia TTL: 15 minut) zawierający claims: `sub` (userId), `email`, `role`, `dormitory_id` oraz `room_number` (pobrany z aktywnego rekordu w `room_assignments`).
+  3. System generuje bezstanowy token JWT (czas życia TTL: 15 minut) zawierający claims: `sub` (userId) i `email`; rola, akademik i pokój są ładowane z bazy przy każdym żądaniu (`JwtAuthenticationFilter`, `AuthenticatedUserCache`).
   4. System zwraca token i przekierowuje użytkownika do dedykowanego widoku roli.
 * **Mechanizm unieważniania tokenów (Revocation / Invalidation):**
   * Sam bezstanowy token JWT nie może być unieważniony po stronie klienta. W architekturze PKampus filtr autoryzacyjny backendu (Spring Security Filter) weryfikuje status konta (`status = 'ACTIVE'`, tj. odrzuca m.in. `BLOCKED` i `CHECKED_OUT`) oraz spójność roli przy każdym żądaniu za pomocą szybkiej pamięci podręcznej (Caffeine cache / in-memory blacklist z TTL = 15 min).
-  * W momencie nałożenia blokady konta (`status = 'BLOCKED'`), wymeldowania (`CHECKED_OUT`) lub zmiany roli użytkownika przez ADS/AOS, system natychmiast rejestruje identyfikator użytkownika w in-memory blacklist revocation cache, dzięki czemu wszystkie istniejące tokeny zostają odrzucone (HTTP 401/403) natychmiast, bez czekania na upływ ich 15-minutowego TTL.
+  * W momencie nałożenia blokady konta (`status = 'BLOCKED'`), wymeldowania (`CHECKED_OUT`) (zmiana roli nie jest dostępna w MVP); system natychmiast rejestruje identyfikator użytkownika w in-memory blacklist revocation cache, dzięki czemu wszystkie istniejące tokeny zostają odrzucone (HTTP 401/403) natychmiast, bez czekania na upływ ich 15-minutowego TTL.
 * **Rozszerzenia:**
   * **2a. Niepoprawne hasło lub e-mail:** System zwraca błąd HTTP 401. Aplikacyjny mechanizm rate-limitingu (in-memory Bucket4j) ogranicza liczbę prób z danego adresu IP.
   * **2b. Konto w stanie `PENDING_EMAIL`:** Komunikat: „Potwierdź swój adres e-mail klikając w link przesłany na pocztę”.
@@ -481,7 +481,7 @@ Zgodnie ze standardem inżynierii oprogramowania (warsztat wykładowy: uczestnic
 * **Scenariusz główny:**
   1. Użytkownik przechodzi do widoku ustawień profilu (`FR-AUTH-06`).
   2. Użytkownik ma możliwość:
-     * **Aktualizacji danych kontaktowych:** edycji numeru telefonu (`phone_number`),
+     * **Aktualizacji danych kontaktowych:** edycja telefonu nie jest zaimplementowana (dostępna jest tylko zmiana hasła),
      * **Zmiany hasła:** wprowadzenia bieżącego hasła oraz dwukrotnie nowego hasła.
   3. W przypadku chęci zmiany przypisanego pokoju lub akademika system wyświetla informację: „Zmiana pokoju wymaga formalnego aneksu do meldunku i jest dokonywana wyłącznie przez Administrację DS”.
   4. System weryfikuje poprawność bieżącego hasła (BCrypt) oraz sprawdza spełnienie polityki złożoności nowego hasła (`NFR-SEC-02`).
@@ -514,9 +514,9 @@ Zgodnie ze standardem inżynierii oprogramowania (warsztat wykładowy: uczestnic
   1. Mieszkaniec wybiera zakładkę „Karta Mieszkańca”.
   2. Aplikacja wysyła zapytanie do endpointu weryfikacyjnego backendu (`/api/v1/profile/card`).
   3. Serwer weryfikuje token JWT oraz aktualny status użytkownika w bazie danych (`users.status = 'ACTIVE'`).
-  4. System zwraca dane profilowe: imię, nazwisko, nazwa akademika, numer pokoju, rok akademicki, URL zdjęcia twarzy z MinIO, oficjalną pieczęć graficzną oraz **dynamiczny kolor dnia i kod autoryzacyjny** ważny w danej dobie (`FR-CARD-01`, `FR-CARD-02`).
+  4. System zwraca dane profilowe: imię, nazwisko, nazwa akademika, numer pokoju, rok akademicki, autoryzowany endpoint proxy zdjęcia (`/api/v1/profile/card/avatar`), pieczęć graficzną generowaną w frontendzie oraz **dynamiczny kolor dnia i kod autoryzacyjny** ważny w danej dobie (`FR-CARD-01`, `FR-CARD-02`).
   5. Aplikacja renderuje pełnoekranową kartę z zielonym oznaczeniem „AKTYWNA / MIESZKANIEC” (`FR-CARD-03`), działającym na żywo zegarem serwera (godzina, minuta, sekundy) oraz animowanym hologramem wizualnym (płynny gradient CSS) uniemożliwiającym fałszerstwa (`FR-CARD-02`, `FR-CARD-04`).
-  6. **Interaktywny test dotykowy (Touch Challenge):** Dotknięcie karty w dowolnym miejscu wywołuje natychmiastowy dynamiczny efekt fali (ripple effect) ze znacznikiem mikrosekund serwera, uniemożliwiając posłużenie się nagraniem wideo ekranu (screen recording playback).
+  6. **Interaktywny test dotykowy (Touch Challenge):** Dotknięcie karty w dowolnym miejscu wywołuje natychmiastowy dynamiczny efekt fali (ripple effect) z lokalnym znacznikiem czasu dotyku (ms, 3 miejsca; serwer dostarcza tylko `serverTime`), uniemożliwiając posłużenie się nagraniem wideo ekranu (screen recording playback).
 * **Rozszerzenia:**
   * **2a. Brak połączenia sieciowego (Tryb offline):** Dynamiczna weryfikacja anty-fraud bezwzględnie wymaga łączności z serwerem. W przypadku braku sieci aplikacja blokuje prezentację karty i wyświetla komunikat ostrzegawczy: „Brak połączenia sieciowego — weryfikacja dynamiczna karty wymaga połączenia z serwerem. Zgodnie z regulaminem okazanie karty offline lub zrzutu ekranu jest nieważne”.
   * **3a. Status konta uległ zmianie na `BLOCKED` lub `CHECKED_OUT` w trakcie trwania sesji:** Serwer zwraca zaktualizowany status, a aplikacja natychmiast blokuje widok karty mieszkańca i wyświetla pełnoekranowy czerwony baner ostrzegawczy: „KONTO ZABLOKOWANE ADMINISTRACYJNIE” lub „KONTO WYGASŁE (WYMELDOWANY)” (`FR-CARD-03`). Użytkownik nieposiadający aktywnej sesji nie może zalogować się do systemu (kod błędu HTTP 403 Forbidden wg `UC-AUTH-02`).
@@ -609,7 +609,7 @@ Zgodnie ze standardem inżynierii oprogramowania (warsztat wykładowy: uczestnic
 
 #### UC-LAUND-05: Ręczne zwolnienie niewykorzystanego slotu pralni
 * **Aktor główny:** Recepcjonista (Portier)
-* **Warunki początkowe:** Minęło 15 minut od początku slotu; rezerwacja w stanie `CONFIRMED` (klucz nie został pobrany).
+* **Warunki początkowe:** `start_time < now` (dowolny czas po starcie; scheduler automatyczny stosuje próg 15 min); rezerwacja w stanie `CONFIRMED` (klucz nie został pobrany).
 * **Warunki końcowe:** Rezerwacja ma status `AUTO_CANCELLED_15MIN`; slot uwolniony w systemie.
 * **Scenariusz główny:**
   1. Portier przegląda listę aktywnych rezerwacji na dany dzień.
@@ -684,19 +684,9 @@ Zgodnie ze standardem inżynierii oprogramowania (warsztat wykładowy: uczestnic
   3. System aktualizuje status na `CANCELLED_USER` i powiadamia użytkownika.
 * **Powiązane wymagania:** `FR-ROOM-08`.
 
-#### UC-ROOM-03: Wniosek o przedłużenie rezerwacji salki
-* **Aktor główny:** Mieszkaniec (Student)
-* **Aktorzy pomocniczy:** Portier
-* **Warunki początkowe:** Rezerwacja w toku (status `KEY_ISSUED`); do końca slotu pozostało mniej niż 30 minut.
-* **Warunki końcowe:** Czas zakończenia rezerwacji wydłużony o żądany okres w granicach limitu salki.
-* **Scenariusz główny:**
-  1. Student zgłasza chęć przedłużenia rezerwacji w aplikacji lub na portierni.
-  2. System weryfikuje, czy bezpośrednio po bieżącym slocie salka jest wolna.
-  3. System weryfikuje, czy łączny czas korzystania nie przekroczy dopuszczalnego maksimum (`max_duration_hours`).
-  4. System/Portier zatwierdza przedłużenie, aktualizując pole `end_time` (`FR-ROOM-06`).
-* **Rozszerzenia:**
-  * **2a. Kolejny slot jest zajęty:** System odrzuca wniosek informując o konieczności terminowego zdania klucza.
-* **Powiązane wymagania:** `FR-ROOM-06`.
+#### UC-ROOM-03: Wniosek o przedłużenie rezerwacji salki (NIEZIMPLEMENTOWANE)
+* **Status w MVP:** `FR-ROOM-06` (COULD) nie ma endpointu ani UI — `RoomBookingController` nie udostępnia przedłużenia, pole `end_time` nie jest aktualizowane.
+* **Powiązane wymagania:** `FR-ROOM-06` (rozszerzenie poza MVP).
 
 #### UC-ROOM-04: Wydanie / odbiór klucza do salki
 * **Aktor główny:** Recepcjonista (Portier)
@@ -756,7 +746,7 @@ Zgodnie ze standardem inżynierii oprogramowania (warsztat wykładowy: uczestnic
 ### 11.4. Pakiet 3: Obsługa Usterek i Zgłoszeń Technicznych (ISSUES)
 
 #### UC-ISSUE-01: Zgłoszenie usterki ze zdjęciem
-* **Aktor główny:** Mieszkaniec, Recepcjonista (Portier), Administrator DS
+* **Aktor główny:** Mieszkaniec (personel tworzy zgłoszenia wyłącznie automatycznie przy wyłączeniu zasobu)
 * **Aktorzy pomocniczy:** Magazyn obiektowy MinIO (S3)
 * **Warunki początkowe:** Użytkownik uwierzytelniony; wystąpiła awaria w pokoju lub przestrzeni wspólnej.
 * **Warunki końcowe:** Utworzony rekord w tabeli `issues` ze statusem `NEW` i opcjonalnym załącznikiem w `issue_photos`.
@@ -799,16 +789,9 @@ Zgodnie ze standardem inżynierii oprogramowania (warsztat wykładowy: uczestnic
   4. System zapisuje zmiany i wysyła powiadomienie e-mail do zgłaszającego mieszkańca (`FR-ISSUE-04`).
 * **Powiązane wymagania:** `FR-ISSUE-04`, `ADR-09`.
 
-#### UC-ISSUE-04: Generowanie listy zadań dla konserwatora
-* **Aktor główny:** Portier, Administrator DS
-* **Warunki początkowe:** W rejestrze znajdują się aktywne usterki.
-* **Warunki końcowe:** Wygenerowany dokument roboczy (PDF / wydruk); zgłoszenia przełączone w stan `ASSIGNED_TO_MAINTENANCE`.
-* **Scenariusz główny:**
-  1. Personel zaznacza usterki przeznaczone do naprawy na dany dzień.
-  2. Personel klika „Drukuj listę dla konserwatora” (`FR-ISSUE-06`).
-  3. System generuje zestawienie zadań zawierające: numer usterki, pokój/lokalizację, kategorię, opis usterki, stopień pilności oraz miejsce na podpis wykonawcy.
-  4. System automatycznie ustawia status zaznaczonych zgłoszeń na `ASSIGNED_TO_MAINTENANCE`.
-* **Powiązane wymagania:** `FR-ISSUE-06`.
+#### UC-ISSUE-04: Generowanie listy zadań dla konserwatora (NIEZIMPLEMENTOWANE)
+* **Status w MVP:** brak widoku wydruku i eksportu PDF. Portier ustawia status `ASSIGNED_TO_MAINTENANCE` ręcznie przez `PATCH /api/v1/receptionist/issues/{id}/status`.
+* **Powiązane wymagania:** `FR-ISSUE-06` (COULD, rozszerzenie).
 
 #### UC-ISSUE-05: Podgląd własnych zgłoszeń przez mieszkańca
 * **Aktor główny:** Mieszkaniec (Student)
@@ -889,19 +872,12 @@ Zgodnie ze standardem inżynierii oprogramowania (warsztat wykładowy: uczestnic
 * **Scenariusz główny:**
   1. Użytkownik otwiera moduł „Kalendarz i Komunikaty”.
   2. Jeśli w tabeli `dorm_events` istnieje aktywny wpis o priorytecie `CRITICAL` z flagą `is_pinned = TRUE`, system wyświetla go jako wyróżniony czerwony baner na górze ekranu (`FR-EVENT-02`).
-  3. W siatce kalendarza prezentowane są terminy wymiany pościeli (`category = 'BED_LINEN'`), przerwy techniczne (`TECHNICAL_OUTAGE`), komunikaty administracji (`ADMIN_NOTICE`) oraz wydarzenia studenckie (`STUDENT_EVENT`) (`FR-EVENT-03`).
+  3. W siatce kalendarza prezentowane są terminy wymiany pościeli (`category = 'BED_LINEN'`), przerwy techniczne (`TECHNICAL_OUTAGE`), komunikaty administracji (`ADMIN_NOTICE`) oraz wydarzenia studenckie (`STUDENT_EVENT` — tylko w modelu, bez rejestracji przez mieszkańca) (`FR-EVENT-03`).
 * **Powiązane wymagania:** `FR-EVENT-01`, `FR-EVENT-02`, `FR-EVENT-03`.
 
-#### UC-EVT-02: Utworzenie wydarzenia integracyjnego
-* **Aktor główny:** Mieszkaniec
-* **Warunki początkowe:** Aktywne konto mieszkańca.
-* **Warunki końcowe:** Utworzony rekord w `dorm_events` z kategorią `STUDENT_EVENT`.
-* **Scenariusz główny:**
-  1. Student klika „Zaplanuj wydarzenie”.
-  2. Wprowadza tytuł, opis, termin rozpoczęcia i zakończenia oraz lokalizację.
-  3. System zapisuje wydarzenie w tabeli `dorm_events` z kategorią `STUDENT_EVENT` i priorytetem `INFO` (`FR-EVENT-04`).
-  4. Wydarzenie pojawia się w kalendarzu społeczności danego DS.
-* **Powiązane wymagania:** `FR-EVENT-04`.
+#### UC-EVT-02: Utworzenie wydarzenia integracyjnego (NIEZIMPLEMENTOWANE)
+* **Status w MVP:** `STUDENT_EVENT` istnieje tylko w modelu; mieszkaniec ma dostęp wyłącznie do odczytu (`GET /api/v1/events`). Publikują personel (`/api/v1/receptionist/events`, `/api/v1/admin/events`, `/api/v1/superadmin/events`).
+* **Powiązane wymagania:** `FR-EVENT-04` (COULD, rozszerzenie).
 
 #### UC-EVT-03: Publikacja komunikatu / terminu pościeli
 * **Aktor główny:** Portier, Administrator DS (ADS), Superadmin (AOS)
@@ -910,7 +886,7 @@ Zgodnie ze standardem inżynierii oprogramowania (warsztat wykładowy: uczestnic
 * **Scenariusz główny:**
   1. Personel klika „Nowy komunikat oficjalny”.
   2. Wybiera zasięg (własny DS dla Portiera/ADS, cały kampus `dormitory_id = NULL` dla Superadmina AOS).
-  3. Wybiera kategorię (`BED_LINEN`, `TECHNICAL_OUTAGE`, `ADMIN_NOTICE`), wagę alertu (`priority`: `INFO`, `WARNING`, `CRITICAL`), flagę przypięcia `is_pinned` oraz wprowadza tytuł, treść i termin (`event_date`) (`FR-EVENT-01`, `FR-EVENT-02`).
+  3. Wybiera zasięg i treść komunikatu; kategoria `ADMIN_NOTICE` i `is_pinned=true` są ustawiane przez `EventService.createForStaff`. Dostępne priorytety: `INFO`, `WARNING`, `CRITICAL` (`FR-EVENT-01`, `FR-EVENT-02`).
   4. W przypadku harmonogramu pościeli personel podaje oficjalne daty wymiany pościeli zgodnie z §27 pkt 10 Regulaminu OS PK.
   5. System zapisuje rekord w tabeli `dorm_events`.
 * **Powiązane wymagania:** `FR-EVENT-01`, `FR-EVENT-02`, `FR-EVENT-03`.
@@ -927,7 +903,7 @@ Zgodnie ze standardem inżynierii oprogramowania (warsztat wykładowy: uczestnic
 * **Scenariusz główny:**
   1. ADS otwiera panel zarządzania pralnią (`FR-LAUND-01`).
   2. ADS może dodać nową pralkę do tabeli `laundry_machines` (oznaczenie fizyczne `machine_identifier`, lokalizacja `floor_location`, status `AVAILABLE`) lub edytować istniejącą.
-  3. ADS konfiguruje parametry w tabeli `dormitories`: długość slotu w minutach (`laundry_slot_duration_minutes`, domyślnie 90 min) oraz godziny otwarcia i zamknięcia pralni (`laundry_opening_time`, `laundry_closing_time`).
+  3. Parametry `dormitories` aktualizuje AOS (`PATCH /api/v1/superadmin/dormitories/{id}`), wartość seedowa to 180 min. ADS zarządza pralkami (`/api/v1/admin/laundry-machines`) i salkami.
   4. System waliduje i zapisuje dane w bazie PostgreSQL.
 * **Powiązane wymagania:** `FR-LAUND-01` (SHOULD).
 
@@ -937,7 +913,7 @@ Zgodnie ze standardem inżynierii oprogramowania (warsztat wykładowy: uczestnic
 * **Warunki końcowe:** Dane salki dodane lub zaktualizowane w tabeli `thematic_rooms`.
 * **Scenariusz główny:**
   1. ADS otwiera moduł zarządzania salkami tematycznymi.
-  2. ADS dodaje lub edytuje salkę: określa nazwę, typ (`room_type`: `STANDARD`, `QUIET_STUDY_KUJON`, `CHILLOUT`), limit osób `max_capacity`, godziny otwarcia i zamknięcia, flagę `spans_midnight` oraz `max_duration_hours` (standard/Kujon: 4h; Chillout: 12h wg `BR-03`, §5 ust. 1 i 8 Regulaminu).
+  2. ADS dodaje lub edytuje salkę: określa nazwę, limit osób `max_capacity`, godziny otwarcia i zamknięcia, flagę `spans_midnight` oraz `max_duration_hours`. Kolumna `room_type` została usunięta w V6; wartości seedowe V13: 3 h, „Kujon” 8 osób 06:00–23:30, „Chillout” 12 osób 08:00–22:00.
   3. System zapisuje konfigurację w tabeli `thematic_rooms` (`FR-ROOM-01`, `FR-ROOM-02`).
 * **Powiązane wymagania:** `FR-ROOM-01`, `FR-ROOM-02`, `BR-03`, `BR-08`.
 
@@ -963,7 +939,7 @@ Zgodnie ze standardem inżynierii oprogramowania (warsztat wykładowy: uczestnic
 * **Scenariusz główny:**
   1. ADS otwiera sekcję „Pracownicy portierni”.
   2. ADS dodaje konto dla pracownika recepcji: wprowadza imię, nazwisko, służbowy e-mail, przypisany `dormitory_id` oraz rolę `RECEPTIONIST` (`FR-AUTH-05`).
-  3. System generuje konto i wysyła zaproszenie z linkiem do ustawienia hasła (BCrypt).
+  3. System tworzy konto z hasłem tymczasowym i statusem `MUST_CHANGE_PASSWORD` (bez wysyłki zaproszenia e-mail).
   4. ADS może również zablokować konto (`status = 'BLOCKED'`) w przypadku zakończenia pracy pracownika.
 * **Powiązane wymagania:** `FR-AUTH-05`, `FR-PORTAL-04`.
 
@@ -985,7 +961,7 @@ Zgodnie ze standardem inżynierii oprogramowania (warsztat wykładowy: uczestnic
 * **Scenariusz główny:**
   1. AOS otwiera moduł zarządzania kierownikami i administratorami DS (`FR-AUTH-08`, `FR-PORTAL-05`).
   2. AOS klika „Utwórz konto Administratora DS”, podaje imię, nazwisko, służbowy e-mail oraz przypisuje akademik (`dormitory_id`).
-  3. System tworzy konto ze statusem `ACTIVE` i rolą `DORM_ADMIN` oraz wysyła link do ustawienia hasła.
+  3. System tworzy konto z hasłem tymczasowym, statusem `MUST_CHANGE_PASSWORD` i rolą `DORM_ADMIN` (bez linku e-mail).
   4. AOS ma uprawnienie do blokowania kont kierowników lub modyfikacji przypisanego akademika.
 * **Powiązane wymagania:** `FR-AUTH-08`, `FR-PORTAL-05`.
 

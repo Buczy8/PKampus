@@ -118,7 +118,7 @@ sequenceDiagram
     %% Etap 3: Akceptacja przez ADS (AdminController /api/v1/admin/*)
     ADS->>UI: Przegląd listy meldunków
     activate UI
-    UI->>ADM: GET /api/v1/admin/pending-residents
+    UI->>ADM: GET /api/v1/admin/residents/pending
     activate ADM
     ADM->>DB: findAllByStatus(PENDING_APPROVAL)
     activate DB
@@ -169,9 +169,9 @@ sequenceDiagram
 
     M->>UI: Wybór pralki i slotu w siatce grafiku
     activate UI
-    UI->>CTL: POST /api/v1/laundry/bookings<br/>(pralkaId, slotStart, slotEnd)
+    UI->>CTL: POST /api/v1/laundry/bookings<br/>(machineId, startTime, endTime)
     activate CTL
-    CTL->>SVC: bookSlot(userId, pralkaId, slotStart, slotEnd)
+    CTL->>SVC: bookSlot(userId, machineId, startTime, endTime)
     activate SVC
 
     %% Sprawdzenie reguł biznesowych BR-01
@@ -237,7 +237,7 @@ sequenceDiagram
     activate UI
     UI-->>P: Karta aktywna, rezerwacja potwierdzona
     P->>UI: Kliknięcie przycisku „Wydaj klucz”
-    UI->>CTL: POST /api/v1/keys/issue (bookingId)
+    UI->>CTL: POST /api/v1/receptionist/laundry/{id}/issue-key
     activate CTL
     CTL->>SVC: issueKey(bookingId, receptionistId)
     activate SVC
@@ -258,7 +258,7 @@ sequenceDiagram
     M->>P: Zwrot fizycznego klucza
     P->>UI: Kliknięcie „Odbierz klucz”
     activate UI
-    UI->>CTL: POST /api/v1/keys/return (bookingId)
+    UI->>CTL: POST /api/v1/receptionist/laundry/{id}/return-key
     activate CTL
     CTL->>SVC: returnKey(bookingId, receptionistId)
     activate SVC
@@ -295,7 +295,7 @@ sequenceDiagram
     deactivate SCH
 
     %% Odświeżenie na portierni i u mieszkańców
-    UI->>CTL: GET /api/v1/keys/live-status
+    UI->>CTL: GET /api/v1/receptionist/desk (brak endpointu live-status)
     activate UI
     activate CTL
     CTL->>DB: pobierz aktualny stan grafiku
@@ -364,7 +364,7 @@ sequenceDiagram
     %% Obsługa zgłoszenia przez portiernię
     P->>UI: Wejście w moduł „Rejestr Usterek”
     activate UI
-    UI->>CTL: GET /api/v1/issues/active
+    UI->>CTL: GET /api/v1/receptionist/issues
     activate CTL
     CTL->>DB: findAllByStatusIn('NEW', 'ASSIGNED_TO_MAINTENANCE',<br/>'IN_PROGRESS', 'PARTS_REQUIRED')
     activate DB
@@ -376,7 +376,7 @@ sequenceDiagram
 
     P->>UI: Zmiana statusu na<br/>ASSIGNED_TO_MAINTENANCE + notatka
     activate UI
-    UI->>CTL: PATCH /api/v1/issues/{id}/status<br/>(status, staff_notes)
+    UI->>CTL: PATCH /api/v1/receptionist/issues/{id}/status<br/>(status, staff_notes)
     activate CTL
     CTL->>SVC: updateIssueStatus(id, newStatus, comment)
     activate SVC
@@ -487,7 +487,7 @@ sequenceDiagram
 
     P->>UI_P: Wprowadzenie komunikatu<br/>(Tytuł, CRITICAL, termin, zasięg)
     activate UI_P
-    UI_P->>CTL: POST /api/v1/events/announcements<br/>(CreateEventDTO)
+    UI_P->>CTL: POST /api/v1/receptionist/events<br/>(CreateEventDTO)
     activate CTL
     Note over CTL, SVC: dormId = ID_DS (Portier/ADS)<br/>lub null (Superadmin AOS)
     CTL->>SVC: publishAnnouncement(dto, authorId, dormId)
@@ -509,7 +509,7 @@ sequenceDiagram
     Note over UI_M, M: Otwarcie aplikacji lub przejście między zakładkami
     M->>UI_M: Otwarcie ekranu głównego PKampus
     activate UI_M
-    UI_M->>CTL: GET /api/v1/events/active-alerts?dormId={dormId}
+    UI_M->>CTL: GET /api/v1/events/banner (bez parametru dormId)
     activate CTL
     Note over CTL, DB: Zapytanie: dormitory_id = dormId<br/>OR dormitory_id IS NULL
     CTL->>DB: findActivePinnedAlerts(dormId, currentDate)
@@ -530,7 +530,7 @@ sequenceDiagram
 
 Proces przedstawia zgłoszenie awarii pralki przez dyżurnego pracownika recepcji (lub ADS), jej natychmiastowe wyłączenie z eksploatacji w bazie danych (`OUT_OF_ORDER`), kaskadowe anulowanie wszystkich zaplanowanych rezerwacji ze statusem `CANCELLED_MACHINE_OUT_OF_ORDER`, asynchroniczną wysyłkę powiadomień e-mail do poszkodowanych studentów oraz automatyczne wygenerowanie powiązanego zgłoszenia usterki w rejestrze warsztatu (`issues`).
 
-> **Adnotacja — analogia dla salek tematycznych (`FR-ROOM-09`, `UC-ROOM-06`, `ADR-06`):** Osobny diagram sekwencji dla wyłączenia salki nie jest wymagany w MVP. Przebieg jest **izomorficzny** z poniższą Sekwencją 7, z podstawieniami: zasób `thematic_rooms` zamiast `laundry_machines`; status zasobu `MAINTENANCE` zamiast `OUT_OF_ORDER`; kaskada `room_bookings.status = 'CANCELLED_ROOM_MAINTENANCE'` zamiast `CANCELLED_MACHINE_OUT_OF_ORDER` (tylko przyszłe `CONFIRMED`); endpoint `POST /api/v1/rooms/{id}/maintenance` (RoomController / RoomBookingService) zamiast `POST /api/v1/laundry/machines/{id}/breakdown`; treść auto-zgłoszenia w `issues` dotyczy salki (część wspólna). Powiadomienia e-mail do Organizatorów oraz utrwalenie `reporter_id` personelu (`BR-07`) pozostają bez zmian. Stany i reguły przejść: `Diagramy_Maszyny_Stanow.md` (MS-3 rezerwacje, MS-7 status salki) oraz ERD (`thematic_rooms.status`, `room_bookings`).
+> **Adnotacja — analogia dla salek tematycznych (`FR-ROOM-09`, `UC-ROOM-06`, `ADR-06`):** Osobny diagram sekwencji dla wyłączenia salki nie jest wymagany w MVP. Przebieg jest **izomorficzny** z poniższą Sekwencją 7, z podstawieniami: zasób `thematic_rooms` zamiast `laundry_machines`; status zasobu `MAINTENANCE` zamiast `OUT_OF_ORDER`; kaskada `room_bookings.status = 'CANCELLED_ROOM_MAINTENANCE'` zamiast `CANCELLED_MACHINE_OUT_OF_ORDER` (tylko przyszłe `CONFIRMED`); endpoint `POST /api/v1/receptionist/rooms/{id}/maintenance` zamiast `POST /api/v1/receptionist/laundry/machines/{id}/breakdown`; treść auto-zgłoszenia w `issues` dotyczy salki (część wspólna). Powiadomienia e-mail do Organizatorów oraz utrwalenie `reporter_id` personelu (`BR-07`) pozostają bez zmian. Stany i reguły przejść: `Diagramy_Maszyny_Stanow.md` (MS-3 rezerwacje, MS-7 status salki) oraz ERD (`thematic_rooms.status`, `room_bookings`).
 
 ```mermaid
 sequenceDiagram
@@ -545,7 +545,7 @@ sequenceDiagram
 
     ACT->>UI: Kliknięcie „Zgłoś awarię / Wyłącz pralkę”<br/>(powód: np. Wyciek wody)
     activate UI
-    UI->>CTL: POST /api/v1/laundry/machines/{id}/breakdown<br/>(MachineBreakdownDTO)
+    UI->>CTL: POST /api/v1/receptionist/laundry/machines/{id}/breakdown<br/>(MachineBreakdownDTO)
     activate CTL
 
     CTL->>SVC: reportMachineBreakdown(id, dto, reporterId)
@@ -713,10 +713,8 @@ sequenceDiagram
 
     alt [Status konta ACTIVE]
         SVC->>SVC: Derywacja kodu/koloru dnia<br/>HMAC(SECRET, date)
-        SVC->>S3: getPresignedUrl("pkampus-avatars", key)
-        activate S3
-        S3-->>SVC: Krótkotrwały URL zdjęcia
-        deactivate S3
+        SVC->>SVC: avatarUrl = "/api/v1/profile/card/avatar"
+        Note over SVC: autoryzowany proxy zamiast presigned URL
         SVC-->>CTL: CardDTO (dane, zdjęcie, kolor dnia)
         deactivate SVC
         CTL-->>UI: 200 OK (CardDTO)

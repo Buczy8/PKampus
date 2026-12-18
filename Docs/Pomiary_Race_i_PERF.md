@@ -24,7 +24,7 @@ Pliki (folder `Docs/benchmarks/`):
 | `05_read_q1.sql`, `06_read_q2.sql` | skrypty odczytu do pomiaru przepustowości |
 | `run_bench.sh` | orkiestracja całego pomiaru na lokalnym compose |
 | `07_http_perf.js` | skrypt k6: jednorazowe logowanie w `setup()`, pomiar grafiku i feedu, progi p(95)/p(99) |
-| `run_http_perf.sh` | orkiestracja pomiaru HTTP przez Caddy; zapis wyników do `http_perf_results.txt` |
+| `run_http_perf.sh` | orkiestracja k6 (Caddy uruchamiany osobno); zapis wyników do `http_perf_results.txt` |
 
 ## 2. Środowisko
 
@@ -85,7 +85,7 @@ Różnica ~5× w TPS i ~5× w opóźnieniu. Jest to pomiar samej bazy (bez HTTP,
 ## 6. Wnioski
 
 1. **ADR-02 jest skuteczny** — 16 i 64 równoległe żądania dały dokładnie jedno zwycięstwo i 15/63 odrzuceń na poziomie silnika bazy. Nie trzeba żadnego dodatkowego locka w Javie.
-2. Uwaga: testy integracyjne na H2 nie wykonują V12 i nie mają `btree_gist`/`EXCLUDE`; ten raport jest jedynym dowodem działania ochrony na prawdziwym PostgreSQLu.
+2. Uwaga: testy integracyjne na H2 mają `flyway.enabled=false`, więc nie wykonują żadnej migracji (w tym V1 z ograniczeniem `EXCLUDE`); ten raport jest jedynym dowodem działania ochrony na prawdziwym PostgreSQLu.
 
 ## 7. Powtarzanie pomiaru bazy (PostgreSQL)
 
@@ -131,9 +131,9 @@ Badane endpointy (obie operacje odczytu z NFR, rola `RESIDENT`):
 ./Docs/benchmarks/run_http_perf.sh
 ```
 
-Domyślny `BASE_URL=https://api.pkampus.me` (domena z `infra/caddy/Caddyfile`); domyślne konto demo `student.kowalski@student.pk.edu.pl` / `pkampus` pochodzi z migracji V13. Wynik konsoli zapisywany jest do `Docs/benchmarks/http_perf_results.txt`. Kolejne uruchomienia w tej samej minucie z tego samego IP mogą zostać zablokowane przez Bucket4j — wtedy odczekać minutę.
+Domyślny `BASE_URL=https://api.pkampus.me` (wartość `DOMAIN` wstrzykiwana przez `/etc/pkampus/.env`); domyślne konto demo `student.kowalski@student.pk.edu.pl` / `pkampus` pochodzi z migracji V13. Wynik konsoli zapisywany jest do `Docs/benchmarks/http_perf_results.txt`. Kolejne uruchomienia w tej samej minucie z tego samego IP mogą zostać zablokowane przez Bucket4j — wtedy odczekać minutę.
 
-Wariant lokalny (bez Caddy): `BASE_URL=http://localhost:8080 ./Docs/benchmarks/run_http_perf.sh` przy uruchomionym backendzie — mierzy wtedy filtry Spring Security, bazę i JSON, ale nie zakończenie TLS. Pełna ścieżka z Caddy wymaga środowiska produkcyjnego z `DOMAIN` z `infra/caddy/Caddyfile`.
+Wariant lokalny (bez Caddy): `BASE_URL=http://localhost:8080 ./Docs/benchmarks/run_http_perf.sh` przy uruchomionym backendzie — mierzy wtedy filtry Spring Security, bazę i JSON, ale nie zakończenie TLS. Pełna ścieżka z Caddy wymaga dowolnej instancji z terminacją TLS; poniższy pomiar użył jednorazowego lokalnego kontenera `tls internal`, nie produkcyjnego Caddyfile.
 
 Poniższy pomiar wykonano lokalnie **z pełnym zakończeniem TLS**: backend na czystej bazie `pkampus_perf_db` (osobna baza, żeby nie ruszać danych deweloperskich i uniknąć konfliktu V13) oraz kontener Caddy z `tls internal` na `:8443`, proxy'ujący na `host.docker.internal:8080`. Dla certyfikatu self-signed użyto `INSECURE_TLS=1` (flaga `--insecure-skip-tls-verify`; na domenie produkcyjnej jej nie używamy).
 
