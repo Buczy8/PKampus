@@ -62,7 +62,7 @@ public class LaundryController {
     @PostMapping("/bookings")
     @Operation(
             summary = "Book a laundry slot",
-            description = "Creates a CONFIRMED booking. Enforces one booking per day, max 2 in a 7-day window from the reservation date, and overlap conflict (HTTP 409)."
+            description = "Creates a CONFIRMED booking. Enforces at most one active booking per calendar day and at most 2 active bookings in the Monday–Sunday calendar week (Europe/Warsaw) containing the reservation date, plus overlap conflict (HTTP 409)."
     )
     public ResponseEntity<ApiResponse<LaundryBookingDto>> createBooking(
             @AuthenticationPrincipal User user,

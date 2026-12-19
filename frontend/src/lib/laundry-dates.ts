@@ -87,18 +87,45 @@ export function addDaysToIsoDate(isoDate: string, days: number): string {
   return addCalendarDays(isoDate, days)
 }
 
-export function countActiveBookingsInRollingWindow(
-  bookings: LaundryBooking[],
-  fromInstant: Date = new Date(),
-): number {
-  const center = warsawDateString(fromInstant)
-  const windowStart = warsawMidnightInstant(addCalendarDays(center, -6))
-  const windowEnd = warsawMidnightInstant(addCalendarDays(center, 7))
+export interface CalendarWeekRange {
+  startDate: string
+  endDate: string
+}
 
+/** Monday–Sunday calendar week containing the given Warsaw date (YYYY-MM-DD). */
+export function calendarWeekRange(isoDate: string): CalendarWeekRange {
+  const [y, m, d] = isoDate.split('-').map(Number)
+  const dayOfWeek = new Date(Date.UTC(y, m - 1, d)).getUTCDay()
+  const daysSinceMonday = (dayOfWeek + 6) % 7
+  const startDate = addCalendarDays(isoDate, -daysSinceMonday)
+  const endDate = addCalendarDays(startDate, 6)
+  return { startDate, endDate }
+}
+
+function isActiveBooking(booking: LaundryBooking): boolean {
+  return booking.status === 'CONFIRMED' || booking.status === 'KEY_ISSUED'
+}
+
+/** Active bookings starting on the given Warsaw calendar day. */
+export function countActiveBookingsOnDay(
+  bookings: LaundryBooking[],
+  isoDate: string,
+): number {
+  return bookings.filter(
+    (b) => isActiveBooking(b) && warsawDateOf(b.startTime) === isoDate,
+  ).length
+}
+
+/** Active bookings starting in the Monday–Sunday calendar week containing isoDate. */
+export function countActiveBookingsInCalendarWeek(
+  bookings: LaundryBooking[],
+  isoDate: string,
+): number {
+  const { startDate, endDate } = calendarWeekRange(isoDate)
   return bookings.filter((b) => {
-    if (b.status !== 'CONFIRMED' && b.status !== 'KEY_ISSUED') return false
-    const start = new Date(b.startTime)
-    return start >= windowStart && start < windowEnd
+    if (!isActiveBooking(b)) return false
+    const bookingDate = warsawDateOf(b.startTime)
+    return bookingDate >= startDate && bookingDate <= endDate
   }).length
 }
 

@@ -35,7 +35,9 @@ import {
 } from "@/components/ui/dialog"
 import { cn } from "cn"
 import {
-  countActiveBookingsInRollingWindow,
+  calendarWeekRange,
+  countActiveBookingsInCalendarWeek,
+  countActiveBookingsOnDay,
   formatDayChipLabel,
   formatWarsawDateTime,
   formatWarsawTimeRange,
@@ -114,7 +116,9 @@ export function LaundryPage() {
 
   const schedule = scheduleQuery.data
   const bookings = bookingsQuery.data ?? []
-  const weekCount = countActiveBookingsInRollingWindow(bookings)
+  const selectedWeek = calendarWeekRange(selectedDay)
+  const dayCount = countActiveBookingsOnDay(bookings, selectedDay)
+  const weekCount = countActiveBookingsInCalendarWeek(bookings, selectedDay)
 
   const daySlots =
     schedule?.days.find((d) => d.date === selectedDay)?.slots ?? []
@@ -129,8 +133,9 @@ export function LaundryPage() {
           Pralnia — {user.dormitoryName ?? "Twój akademik"}
         </h2>
         <p className="text-sm text-muted-foreground mt-1">
-          Grafik na 7 dni. Maks. 2 aktywne rezerwacje w oknie 7 dni od daty
-          rezerwacji; maksymalnie jedna rezerwacja na dzień.
+          Grafik na 7 dni. Maks. 1 aktywna rezerwacja na dzień kalendarzowy i
+          maks. 2 aktywne rezerwacje w tygodniu kalendarzowym (pon.–niedz.)
+          zawierającym wybrany dzień.
         </p>
       </div>
 
@@ -241,7 +246,9 @@ export function LaundryPage() {
           <CardHeader>
             <CardTitle className="text-base">Moje rezerwacje</CardTitle>
             <CardDescription>
-              Limit w oknie 7 dni: {weekCount} / 2
+              Wybrany dzień: {dayCount} / 1 · tydzień{" "}
+              {formatDayChipLabel(selectedWeek.startDate)}–
+              {formatDayChipLabel(selectedWeek.endDate)}: {weekCount} / 2
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">

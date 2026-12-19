@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { LaundryBooking, LaundryBookingStatus, RoomBusyInterval } from '@/api/types'
 import {
   addDaysToIsoDate,
-  countActiveBookingsInRollingWindow,
+  calendarWeekRange,
+  countActiveBookingsInCalendarWeek,
+  countActiveBookingsOnDay,
   formatWarsawTimeRange,
   intervalsOverlap,
   isBookingCancellable,
@@ -113,23 +115,103 @@ describe('isBookingCancellable', () => {
   })
 })
 
-describe('countActiveBookingsInRollingWindow', () => {
-  it('counts only active bookings within the -6/+7 day Warsaw window', () => {
+describe('calendarWeekRange', () => {
+  it('returns the Monday–Sunday calendar week containing the selected date', () => {
+    // Arrange / Act / Assert
+    expect(calendarWeekRange('2026-01-14')).toEqual({
+      startDate: '2026-01-12',
+      endDate: '2026-01-18',
+    })
+    expect(calendarWeekRange('2026-01-12')).toEqual({
+      startDate: '2026-01-12',
+      endDate: '2026-01-18',
+    })
+    expect(calendarWeekRange('2026-01-18')).toEqual({
+      startDate: '2026-01-12',
+      endDate: '2026-01-18',
+    })
+  })
+
+  it('crosses month and year boundaries', () => {
+    // Arrange / Act / Assert
+    expect(calendarWeekRange('2026-01-01')).toEqual({
+      startDate: '2025-12-29',
+      endDate: '2026-01-04',
+    })
+    expect(calendarWeekRange('2026-03-01')).toEqual({
+      startDate: '2026-02-23',
+      endDate: '2026-03-01',
+    })
+  })
+})
+
+describe('countActiveBookingsOnDay', () => {
+  it('counts only active bookings starting on the selected Warsaw day', () => {
     // Arrange
-    const now = new Date('2026-01-15T12:00:00Z')
     const items = [
-      booking('inside', '2026-01-09T10:00:00Z', 'CONFIRMED'),
-      booking('lower-bound', '2026-01-08T23:00:00Z', 'KEY_ISSUED'),
-      booking('upper-bound-excluded', '2026-01-21T23:00:00Z', 'CONFIRMED'),
-      booking('too-far', '2026-01-22T10:00:00Z', 'CONFIRMED'),
-      booking('cancelled-inside', '2026-01-10T10:00:00Z', 'CANCELLED_USER'),
+      booking('confirmed', '2026-01-14T10:00:00Z', 'CONFIRMED'),
+      booking('key-issued', '2026-01-14T22:30:00Z', 'KEY_ISSUED'),
+      booking('previous-day', '2026-01-13T22:30:00Z', 'CONFIRMED'),
+      booking('cancelled', '2026-01-14T12:00:00Z', 'CANCELLED_USER'),
+      booking('completed', '2026-01-14T13:00:00Z', 'COMPLETED'),
     ]
 
     // Act
-    const count = countActiveBookingsInRollingWindow(items, now)
+    const count = countActiveBookingsOnDay(items, '2026-01-14')
 
     // Assert
     expect(count).toBe(2)
+  })
+})
+
+describe('countActiveBookingsInCalendarWeek', () => {
+  it('counts active bookings only in the Monday–Sunday week containing the date', () => {
+    // Arrange
+    const items = [
+      booking('monday', '2026-01-12T10:00:00Z', 'CONFIRMED'),
+      booking('wednesday', '2026-01-14T10:00:00Z', 'KEY_ISSUED'),
+      booking('sunday-late', '2026-01-18T22:30:00Z', 'CONFIRMED'),
+      booking('previous-sunday', '2026-01-11T22:30:00Z', 'CONFIRMED'),
+      booking('next-monday', '2026-01-19T08:00:00Z', 'CONFIRMED'),
+      booking('cancelled-in-week', '2026-01-15T10:00:00Z', 'CANCELLED_USER'),
+    ]
+
+    // Act
+    const count = countActiveBookingsInCalendarWeek(items, '2026-01-14')
+
+    // Assert
+    expect(count).toBe(3)
+  })
+
+  it('uses the selected date, not the current date', () => {
+    // Arrange
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-02-20T12:00:00Z'))
+    const items = [
+      booking('target-week', '2026-01-14T10:00:00Z', 'CONFIRMED'),
+      booking('current-week', '2026-02-20T10:00:00Z', 'CONFIRMED'),
+    ]
+
+    // Act
+    const count = countActiveBookingsInCalendarWeek(items, '2026-01-14')
+
+    // Assert
+    expect(count).toBe(1)
+  })
+
+  it('uses the Warsaw calendar date at the Monday midnight boundary', () => {
+    // Arrange
+    const items = [
+      booking('warsaw-monday', '2026-01-11T23:00:00Z', 'CONFIRMED'),
+      booking('warsaw-previous-sunday', '2026-01-11T22:59:00Z', 'CONFIRMED'),
+    ]
+
+    // Act
+    const count = countActiveBookingsInCalendarWeek(items, '2026-01-14')
+
+    // Assert
+    expect(count).toBe(1)
+    expect(warsawDateOf('2026-01-11T23:00:00Z')).toBe('2026-01-12')
   })
 })
 
