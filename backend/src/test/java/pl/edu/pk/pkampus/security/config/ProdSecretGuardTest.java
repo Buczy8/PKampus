@@ -16,12 +16,20 @@ class ProdSecretGuardTest {
     @Mock
     private Environment environment;
 
-    private ProdSecretGuard guard(String jwtSecret, String emailTokenSecret) {
+    private ProdSecretGuard guard(String jwtSecret, String emailTokenSecret, String cardHmacSecret) {
         ProdSecretGuard guard = new ProdSecretGuard(environment);
         ReflectionTestUtils.setField(guard, "jwtSecret", jwtSecret);
         ReflectionTestUtils.setField(guard, "emailTokenSecret", emailTokenSecret);
+        ReflectionTestUtils.setField(guard, "cardHmacSecret", cardHmacSecret);
         return guard;
     }
+
+    private static final String CUSTOM_JWT =
+            "custom-jwt-secret-12345678901234567890123456";
+    private static final String CUSTOM_EMAIL =
+            "custom-email-secret-12345678901234567890";
+    private static final String CUSTOM_CARD =
+            "custom-card-hmac-secret-12345678901234567890";
 
     @Test
     void shouldRejectDevJwtSecretOnProdProfile() {
@@ -30,7 +38,7 @@ class ProdSecretGuardTest {
 
         // Act & Assert
         IllegalStateException ex = assertThrows(IllegalStateException.class, () ->
-                guard(ProdSecretGuard.DEV_JWT_SECRET, "custom-email-secret-12345678901234567890").guard());
+                guard(ProdSecretGuard.DEV_JWT_SECRET, CUSTOM_EMAIL, CUSTOM_CARD).guard());
         assertTrue(ex.getMessage().contains("jwt.secret"));
     }
 
@@ -41,8 +49,19 @@ class ProdSecretGuardTest {
 
         // Act & Assert
         IllegalStateException ex = assertThrows(IllegalStateException.class, () ->
-                guard("custom-jwt-secret-12345678901234567890123456", ProdSecretGuard.DEV_EMAIL_TOKEN_SECRET).guard());
+                guard(CUSTOM_JWT, ProdSecretGuard.DEV_EMAIL_TOKEN_SECRET, CUSTOM_CARD).guard());
         assertTrue(ex.getMessage().contains("email-token-secret"));
+    }
+
+    @Test
+    void shouldRejectDevCardHmacSecretOnProdProfile() {
+        // Arrange
+        when(environment.getActiveProfiles()).thenReturn(new String[]{"prod"});
+
+        // Act & Assert
+        IllegalStateException ex = assertThrows(IllegalStateException.class, () ->
+                guard(CUSTOM_JWT, CUSTOM_EMAIL, ProdSecretGuard.DEV_CARD_HMAC_SECRET).guard());
+        assertTrue(ex.getMessage().contains("card.hmac-secret"));
     }
 
     @Test
@@ -51,9 +70,7 @@ class ProdSecretGuardTest {
         when(environment.getActiveProfiles()).thenReturn(new String[]{"prod"});
 
         // Act & Assert
-        assertDoesNotThrow(() -> guard(
-                "custom-jwt-secret-12345678901234567890123456",
-                "custom-email-secret-12345678901234567890").guard());
+        assertDoesNotThrow(() -> guard(CUSTOM_JWT, CUSTOM_EMAIL, CUSTOM_CARD).guard());
     }
 
     @Test
@@ -63,6 +80,8 @@ class ProdSecretGuardTest {
 
         // Act & Assert
         assertDoesNotThrow(() -> guard(
-                ProdSecretGuard.DEV_JWT_SECRET, ProdSecretGuard.DEV_EMAIL_TOKEN_SECRET).guard());
+                ProdSecretGuard.DEV_JWT_SECRET,
+                ProdSecretGuard.DEV_EMAIL_TOKEN_SECRET,
+                ProdSecretGuard.DEV_CARD_HMAC_SECRET).guard());
     }
 }

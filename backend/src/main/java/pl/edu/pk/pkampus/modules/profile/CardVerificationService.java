@@ -31,7 +31,7 @@ public class CardVerificationService {
     private final Clock clock;
 
     public CardVerificationService(
-            @Value("${jwt.secret}") String hmacSecret,
+            @Value("${app.card.hmac-secret}") String hmacSecret,
             Clock clock
     ) {
         this.hmacSecret = hmacSecret;

@@ -25,6 +25,8 @@ jwt:
 app:
   frontend:
     url: http://localhost:5173
+  card:
+    hmac-secret: test_card_hmac_secret_minimum_32_characters_long_2026!
   security:
     email-token-secret: test_email_token_secret_minimum_32_characters!
     email-token-ttl-hours: 24

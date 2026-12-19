@@ -42,8 +42,10 @@ pkampus_env:
   FRONTEND_URL: "https://app.pkampus.me"
   CORS_ALLOWED_ORIGINS: "https://app.pkampus.me,https://pkampus.vercel.app"
   # Auth secrets. Generate fresh (openssl rand -base64 48), min 32 chars,
-  # NEVER reuse dev values from .env.example.
+  # NEVER reuse dev values from .env.example. CARD_HMAC_SECRET is a separate
+  # key for daily card codes and must not reuse JWT_SECRET.
   JWT_SECRET: "CHANGEME"
   EMAIL_TOKEN_SECRET: "CHANGEME"
+  CARD_HMAC_SECRET: "CHANGEME"
   MAX_ACTIVE_REFRESH_TOKENS: "5"
   TRUST_FORWARDED_HEADERS: "true"

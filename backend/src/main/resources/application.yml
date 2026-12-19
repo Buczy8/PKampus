@@ -67,6 +67,8 @@ app:
     url: ${FRONTEND_URL:http://localhost:5173}
   mail:
     from: ${APP_MAIL_FROM:noreply@pkampus.pk.edu.pl}
+  card:
+    hmac-secret: ${CARD_HMAC_SECRET:pkampus_card_hmac_secret_development_min_32_characters_2026!}
   security:
     cors:
       allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000,http://localhost,http://127.0.0.1}
