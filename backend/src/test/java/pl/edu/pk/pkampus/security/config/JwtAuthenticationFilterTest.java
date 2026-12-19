@@ -248,6 +248,88 @@ class JwtAuthenticationFilterTest {
     }
 
     @Test
+    void shouldAuthenticateRevokedBlockedUserWhenRequestingResidentCardEndpoint() throws Exception {
+        // Arrange (FR-CARD-03: block revokes the session, but the card must still reach the 403 board)
+        testUser.setStatus(UserStatus.BLOCKED);
+
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/profile/card");
+        request.addHeader("Authorization", "Bearer revoked-jwt-token");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        when(jwtService.parseAccessToken("revoked-jwt-token")).thenReturn(validClaims);
+        when(tokenRevocationService.isRevoked(testUserId)).thenReturn(true);
+        when(authenticatedUserCache.getOrLoad(eq(testUserId), any())).thenReturn(testUser);
+
+        // Act
+        jwtAuthenticationFilter.doFilterInternal(request, response, filterChain);
+
+        // Assert
+        assertNotNull(SecurityContextHolder.getContext().getAuthentication());
+        verify(filterChain).doFilter(request, response);
+    }
+
+    @Test
+    void shouldAuthenticateRevokedCheckedOutUserWhenRequestingResidentCardEndpoint() throws Exception {
+        // Arrange (FR-CARD-03: checkout revokes the session, but the card must still reach the 403 board)
+        testUser.setStatus(UserStatus.CHECKED_OUT);
+
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/profile/card");
+        request.addHeader("Authorization", "Bearer revoked-jwt-token");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        when(jwtService.parseAccessToken("revoked-jwt-token")).thenReturn(validClaims);
+        when(tokenRevocationService.isRevoked(testUserId)).thenReturn(true);
+        when(authenticatedUserCache.getOrLoad(eq(testUserId), any())).thenReturn(testUser);
+
+        // Act
+        jwtAuthenticationFilter.doFilterInternal(request, response, filterChain);
+
+        // Assert
+        assertNotNull(SecurityContextHolder.getContext().getAuthentication());
+        verify(filterChain).doFilter(request, response);
+    }
+
+    @Test
+    void shouldRejectRevokedActiveUserWhenRequestingResidentCardEndpoint() throws Exception {
+        // Arrange (logout blacklists an ACTIVE account; the card must not stay readable)
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/profile/card");
+        request.addHeader("Authorization", "Bearer revoked-jwt-token");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        when(jwtService.parseAccessToken("revoked-jwt-token")).thenReturn(validClaims);
+        when(tokenRevocationService.isRevoked(testUserId)).thenReturn(true);
+        when(authenticatedUserCache.getOrLoad(eq(testUserId), any())).thenReturn(testUser);
+
+        // Act
+        jwtAuthenticationFilter.doFilterInternal(request, response, filterChain);
+
+        // Assert
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+        verify(filterChain).doFilter(request, response);
+    }
+
+    @Test
+    void shouldRejectRevokedBlockedUserOutsideResidentCardEndpoint() throws Exception {
+        // Arrange
+        testUser.setStatus(UserStatus.BLOCKED);
+
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/laundry/schedule");
+        request.addHeader("Authorization", "Bearer revoked-jwt-token");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        when(jwtService.parseAccessToken("revoked-jwt-token")).thenReturn(validClaims);
+        when(tokenRevocationService.isRevoked(testUserId)).thenReturn(true);
+
+        // Act
+        jwtAuthenticationFilter.doFilterInternal(request, response, filterChain);
+
+        // Assert
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+        verify(authenticatedUserCache, never()).getOrLoad(any(), any());
+        verify(filterChain).doFilter(request, response);
+    }
+
+    @Test
     void shouldAuthenticateCheckedOutUserWhenRequestingResidentCardEndpoint() throws Exception {
         // Arrange (FR-CARD-03: allow card endpoint to authenticate CHECKED_OUT)
         testUser.setStatus(UserStatus.CHECKED_OUT);

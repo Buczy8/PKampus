@@ -63,7 +63,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
             if (userId != null && SecurityContextHolder.getContext().getAuthentication() == null) {
 
-                if (tokenRevocationService.isRevoked(userId)) {
+                boolean revoked = tokenRevocationService.isRevoked(userId);
+                // Logout, password change and account block all revoke the user.
+                // Only the resident card may continue, and only after the loaded
+                // status is BLOCKED or CHECKED_OUT, so the API can return the
+                // FR-CARD-03 board. An ACTIVE account on the blacklist stays rejected.
+                if (revoked && !isResidentCardRequest(request)) {
                     log.warn("Blocked request for revoked user token: {}", userId);
                     filterChain.doFilter(request, response);
                     return;
@@ -74,7 +79,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 );
 
                 if (user != null
-                        && isAuthenticationEligible(request, user.getStatus())
+                        && isAuthenticationEligible(request, user.getStatus(), revoked)
                         && user.getUsername() != null
                         && user.getUsername().equals(claims.email())) {
                     UsernamePasswordAuthenticationToken authToken = new UsernamePasswordAuthenticationToken(
@@ -87,6 +92,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     log.debug("Authenticated user {} with authorities {}", user.getEmail(), user.getAuthorities());
                 } else if (user == null) {
                     authenticatedUserCache.invalidate(userId);
+                } else if (revoked) {
+                    log.warn("Blocked request for revoked user token: {}", userId);
                 }
             }
         } catch (Exception e) {
@@ -96,7 +103,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
-    private static boolean isAuthenticationEligible(HttpServletRequest request, UserStatus status) {
+    private static boolean isAuthenticationEligible(HttpServletRequest request, UserStatus status, boolean revoked) {
+        if (revoked) {
+            return isResidentCardRequest(request) && isCardStatusBoard(status);
+        }
         if (isLoginEligible(status)) {
             return true;
         }

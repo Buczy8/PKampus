@@ -25,6 +25,7 @@ import pl.edu.pk.pkampus.modules.user.UserRole;
 import pl.edu.pk.pkampus.modules.user.UserStatus;
 import pl.edu.pk.pkampus.security.jwt.AuthenticatedUserCache;
 import pl.edu.pk.pkampus.security.jwt.JwtService;
+import pl.edu.pk.pkampus.security.jwt.TokenRevocationService;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -67,6 +68,9 @@ class ProfileCardIntegrationTest {
 
     @Autowired
     private AuthenticatedUserCache authenticatedUserCache;
+
+    @Autowired
+    private TokenRevocationService tokenRevocationService;
 
     @MockitoBean
     private MinioStorageService minioStorageService;
@@ -169,6 +173,51 @@ class ProfileCardIntegrationTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.message").value("ACCOUNT_CHECKED_OUT"));
+    }
+
+    @Test
+    @DisplayName("BLOCKED resident with revoked session still gets 403 ACCOUNT_BLOCKED on the card")
+    void blockedResidentWithRevokedSessionGetsCardBoard() throws Exception {
+        String token = jwtService.generateToken(resident);
+        resident.setStatus(UserStatus.BLOCKED);
+        userRepository.saveAndFlush(resident);
+        tokenRevocationService.revokeUser(resident.getId());
+
+        mockMvc.perform(get("/api/v1/profile/card")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.message").value("ACCOUNT_BLOCKED"));
+
+        mockMvc.perform(get("/api/v1/profile/card/avatar")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("CHECKED_OUT resident with revoked session still gets 403 ACCOUNT_CHECKED_OUT on the card")
+    void checkedOutResidentWithRevokedSessionGetsCardBoard() throws Exception {
+        String token = jwtService.generateToken(resident);
+        resident.setStatus(UserStatus.CHECKED_OUT);
+        userRepository.saveAndFlush(resident);
+        tokenRevocationService.revokeUser(resident.getId());
+
+        mockMvc.perform(get("/api/v1/profile/card")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.message").value("ACCOUNT_CHECKED_OUT"));
+    }
+
+    @Test
+    @DisplayName("Revoked ACTIVE resident cannot read the card")
+    void revokedActiveResidentCannotReadCard() throws Exception {
+        String token = jwtService.generateToken(resident);
+        tokenRevocationService.revokeUser(resident.getId());
+
+        mockMvc.perform(get("/api/v1/profile/card")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
